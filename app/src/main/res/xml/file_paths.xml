@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="scanned_pdfs" path="scanned_pdfs/" />
+    <files-path name="signed_pdfs" path="signed_pdfs/" />
+    <files-path name="downloaded_pdfs" path="downloaded_pdfs/" />
+    <cache-path name="scanner_cache" path="scanner_cache/" />
+</paths>

@@ -1,0 +1,6 @@
+{
+  "name": "EdgeDoc",
+  "description": "Offline productivity suite for PDF reading, on-device OCR text extraction, notes management, and unified search.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
