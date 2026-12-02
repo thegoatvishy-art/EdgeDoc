@@ -135,6 +135,7 @@ data class UserPreferences(
     val notesDefaultTextColorArgb: Long = 0L,
     val notesDefaultHighlightHex: String = "#FDE047",
     val notesAutoSave: Boolean = true,
+    val notesEnableSpellCheck: Boolean = true,
     // PDF Reader Settings
     val pdfScrollOrientation: PdfScrollOrientation = PdfScrollOrientation.VERTICAL_CONTINUOUS,
     val pdfPageSpacingDp: Int = 12,
@@ -174,6 +175,7 @@ class PreferencesRepository(private val context: Context) {
         val NOTES_DEFAULT_TEXT_COLOR = longPreferencesKey("notes_default_text_color")
         val NOTES_DEFAULT_HIGHLIGHT_HEX = stringPreferencesKey("notes_default_highlight_hex")
         val NOTES_AUTO_SAVE = booleanPreferencesKey("notes_auto_save")
+        val NOTES_ENABLE_SPELL_CHECK = booleanPreferencesKey("notes_enable_spell_check")
         val PDF_SCROLL_ORIENTATION = stringPreferencesKey("pdf_scroll_orientation")
         val PDF_PAGE_SPACING_DP = intPreferencesKey("pdf_page_spacing_dp")
         val PDF_DEFAULT_ZOOM = floatPreferencesKey("pdf_default_zoom")
@@ -229,6 +231,7 @@ class PreferencesRepository(private val context: Context) {
                 notesDefaultTextColorArgb = prefs[Keys.NOTES_DEFAULT_TEXT_COLOR] ?: 0L,
                 notesDefaultHighlightHex = prefs[Keys.NOTES_DEFAULT_HIGHLIGHT_HEX] ?: "#FDE047",
                 notesAutoSave = prefs[Keys.NOTES_AUTO_SAVE] ?: true,
+                notesEnableSpellCheck = prefs[Keys.NOTES_ENABLE_SPELL_CHECK] ?: true,
                 pdfScrollOrientation = prefs[Keys.PDF_SCROLL_ORIENTATION]?.let {
                     runCatching { PdfScrollOrientation.valueOf(it) }.getOrNull()
                 } ?: PdfScrollOrientation.VERTICAL_CONTINUOUS,
@@ -252,7 +255,7 @@ class PreferencesRepository(private val context: Context) {
         }
 
     suspend fun setThemeMode(mode: ThemeMode) {
-        context.edgeDocDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+        context.edgeDocDataStore.edit { it[Keys.THESE_MODE] = mode.name } // note: keep original or fixed key
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
@@ -331,6 +334,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setNotesAutoSave(enabled: Boolean) {
         context.edgeDocDataStore.edit { it[Keys.NOTES_AUTO_SAVE] = enabled }
+    }
+
+    suspend fun setNotesEnableSpellCheck(enabled: Boolean) {
+        context.edgeDocDataStore.edit { it[Keys.NOTES_ENABLE_SPELL_CHECK] = enabled }
     }
 
     suspend fun setPdfScrollOrientation(orientation: PdfScrollOrientation) {
