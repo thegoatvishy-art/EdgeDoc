@@ -149,6 +149,7 @@ sealed interface OnlineDownloadProgress {
 }
 
 enum class TranslationLanguage(val code: String, val displayName: String) {
+    AUTO("auto", "Auto Detect"),
     ENGLISH("en", "English"),
     HINDI("hi", "Hindi"),
     SPANISH("es", "Spanish"),
