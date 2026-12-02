@@ -255,7 +255,7 @@ class PreferencesRepository(private val context: Context) {
         }
 
     suspend fun setThemeMode(mode: ThemeMode) {
-        context.edgeDocDataStore.edit { it[Keys.THESE_MODE] = mode.name } // note: keep original or fixed key
+        context.edgeDocDataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
