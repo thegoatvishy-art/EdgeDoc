@@ -5,8 +5,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,8 +18,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.down
+import androidx.compose.ui.test.moveBy
+import androidx.compose.ui.test.up
 import androidx.compose.ui.text.TextRange
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -34,6 +39,8 @@ import com.example.data.pdf.PdfPageCache
 import com.example.data.pdf.PdfRepository
 import com.example.data.pdf.PdfSelectableWord
 import com.example.data.preferences.AccentPalette
+import com.example.data.preferences.AppIconManager
+import com.example.data.preferences.AppIconVariant
 import com.example.data.preferences.PdfTopDockAction
 import com.example.data.preferences.PreferencesRepository
 import com.example.data.preferences.ThemeMode
@@ -48,6 +55,7 @@ import com.example.ui.notes.RichNoteListHelper
 import com.example.ui.notes.RichToggleAttribute
 import com.example.ui.ocr.OcrHomeScreen
 import com.example.ui.ocr.OcrImageSelectionToolbar
+import com.example.ui.ocr.OcrInteractiveImageCanvas
 import com.example.ui.ocr.OcrSelectionGeometry
 import com.example.ui.ocr.OcrViewModel
 import com.example.ui.pdf.PdfCustomizeToolbarSheet
@@ -58,6 +66,13 @@ import com.example.ui.pdf.PdfReaderTopDock
 import com.example.ui.pdf.PdfReaderUiState
 import com.example.ui.pdf.PdfReaderViewModel
 import com.example.ui.settings.AboutScreen
+import com.example.ui.settings.AppearanceSettingsScreen
+import com.example.ui.settings.BuyMeACoffeeScreen
+import com.example.ui.settings.DeveloperProfileScreen
+import com.example.ui.settings.NotesSettingsScreen
+import com.example.ui.settings.OcrSettingsScreen
+import com.example.ui.settings.PdfSettingsScreen
+import com.example.ui.settings.SettingsDestination
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.settings.SettingsViewModel
 import com.example.ui.theme.EdgeDocTheme
@@ -120,69 +135,342 @@ class EdgeDocUpgradesTest {
         db.close()
     }
 
-    // --- Priority 1: Settings Redesign, AppUpdateManager, AboutScreen ---
+    // --- Priority 1: Grouped Preferences Home, Search, Category Sub-Screens, App Icons & Developer Links ---
 
     @Test
-    fun `settings screen shows all 6 categories and about screen shows developer credit and licenses`() {
-        val modelManager = OcrModelManager(context)
-        val updateManager = AppUpdateManager(context.cacheDir)
-        val vm = SettingsViewModel(
-            preferencesRepository = prefsRepo,
-            ocrModelManager = modelManager,
-            pdfRepository = pdfRepo,
-            notesRepository = notesRepo,
-            appUpdateManager = updateManager
-        )
+    fun `preferences home displays grouped layout search filters settings navigates and handles empty state`() {
+        val openedDestinations = mutableListOf<SettingsDestination>()
+        var backCalled = false
 
-        var aboutClicked = false
         composeTestRule.setContent {
-            EdgeDocTheme(accentPalette = AccentPalette.INDIGO) {
+            EdgeDocTheme(themeMode = ThemeMode.DARK, accentPalette = AccentPalette.TEAL) {
                 SettingsScreen(
-                    viewModel = vm,
-                    onOpenModelManager = {},
-                    onBack = {},
-                    onOpenAbout = { aboutClicked = true }
+                    onOpenDestination = { openedDestinations += it },
+                    onBack = { backCalled = true }
                 )
             }
         }
 
         composeTestRule.waitForIdle()
+        // Header & Search Pill
+        composeTestRule.onNodeWithText("Preferences").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Search settings...").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_back_button").performClick()
+        assertTrue(backCalled)
+
+        // All 3 grouped headings & rows
         val list = composeTestRule.onNodeWithTag("settings_lazy_list")
-        val headers = listOf(
-            "1. Appearance",
-            "2. PDF Reader Settings",
-            "3. OCR / Text Extractor Settings",
-            "4. Notes Settings",
-            "5. Updates",
-            "6. About"
+        composeTestRule.onNodeWithText("UI & Appearance").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_row_appearance").assertIsDisplayed()
+
+        composeTestRule.onNodeWithText("Documents").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_row_pdf").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_row_ocr").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_row_notes").performScrollTo().assertIsDisplayed()
+
+        list.performScrollToNode(hasTestTag("settings_group_about_developer"))
+        composeTestRule.onNodeWithText("About & Developer").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_row_about").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_row_developer").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_row_coffee").performScrollTo().assertIsDisplayed()
+
+        // Ensure customization switches & icon pickers are NOT directly exposed on Preferences Home
+        composeTestRule.onNodeWithTag("notes_spellcheck_switch").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("app_icon_option_fluent_glass").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("dock_haptics_switch").assertDoesNotExist()
+
+        // Clicking rows navigates to each dedicated destination
+        list.performScrollToNode(hasTestTag("settings_row_appearance"))
+        composeTestRule.onNodeWithTag("settings_row_appearance").performScrollTo().performClick()
+        list.performScrollToNode(hasTestTag("settings_row_pdf"))
+        composeTestRule.onNodeWithTag("settings_row_pdf").performScrollTo().performClick()
+        list.performScrollToNode(hasTestTag("settings_row_ocr"))
+        composeTestRule.onNodeWithTag("settings_row_ocr").performScrollTo().performClick()
+        list.performScrollToNode(hasTestTag("settings_row_notes"))
+        composeTestRule.onNodeWithTag("settings_row_notes").performScrollTo().performClick()
+        list.performScrollToNode(hasTestTag("settings_row_about"))
+        composeTestRule.onNodeWithTag("settings_row_about").performScrollTo().performClick()
+        list.performScrollToNode(hasTestTag("settings_row_developer"))
+        composeTestRule.onNodeWithTag("settings_row_developer").performScrollTo().performClick()
+        list.performScrollToNode(hasTestTag("settings_row_coffee"))
+        composeTestRule.onNodeWithTag("settings_row_coffee").performScrollTo().performClick()
+        assertEquals(
+            listOf(
+                SettingsDestination.APPEARANCE,
+                SettingsDestination.PDF,
+                SettingsDestination.OCR,
+                SettingsDestination.NOTES,
+                SettingsDestination.ABOUT,
+                SettingsDestination.DEVELOPER_PROFILE,
+                SettingsDestination.BUY_ME_A_COFFEE
+            ),
+            openedDestinations
         )
-        headers.forEach { header ->
-            list.performScrollToNode(hasText(header))
-            composeTestRule.onNodeWithText(header).assertIsDisplayed()
-        }
 
-        list.performScrollToIndex(3)
-        composeTestRule.onNodeWithTag("notes_spellcheck_switch").performScrollTo().assertIsDisplayed()
+        // Live functional search: matches granular settings & opens target screen
+        list.performScrollToNode(hasTestTag("settings_search_input"))
+        val searchBox = composeTestRule.onNodeWithTag("settings_search_input")
+        searchBox.performScrollTo()
+        searchBox.performTextInput("spell")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_search_result_notes_autosave_spell").assertIsDisplayed().performClick()
+        assertEquals(SettingsDestination.NOTES, openedDestinations.last())
 
-        list.performScrollToIndex(5)
-        composeTestRule.onNodeWithTag("settings_open_about_screen").performScrollTo().performClick()
-        assertTrue(aboutClicked)
+        // No results state & clearing restores grouped Home
+        composeTestRule.onNodeWithTag("settings_search_clear").performClick()
+        composeTestRule.waitForIdle()
+        searchBox.performTextInput("zzzzunmatchedquery")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_search_empty_state").assertIsDisplayed()
+        composeTestRule.onNodeWithText("No results found").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_search_reset_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_group_ui_appearance").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_group_documents").assertIsDisplayed()
     }
 
     @Test
-    fun `about screen renders app identity version developer credit and open source licenses`() {
+    fun `appearance screen displays theme custom accent density motion haptics and 3 icon previews`() = runTest {
+        val modelManager = OcrModelManager(context)
+        val iconManager = AppIconManager(context)
+        val vm = SettingsViewModel(
+            preferencesRepository = prefsRepo,
+            ocrModelManager = modelManager,
+            pdfRepository = pdfRepo,
+            notesRepository = notesRepo,
+            appIconManager = iconManager
+        )
+
+        composeTestRule.setContent {
+            EdgeDocTheme(accentPalette = AccentPalette.INDIGO) {
+                AppearanceSettingsScreen(
+                    viewModel = vm,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        val list = composeTestRule.onNodeWithTag("appearance_settings_list")
+        composeTestRule.onNodeWithTag("theme_chip_dark").performClick()
+        list.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -180f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("accent_chip_custom").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            composeTestRule.onAllNodes(hasTestTag("custom_accent_apply_button"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("custom_accent_apply_button").performClick()
+        composeTestRule.waitForIdle()
+
+        list.performScrollToNode(hasTestTag("settings_appearance_icon_group"))
+        AppIconVariant.entries.forEach { variant ->
+            list.performScrollToNode(hasTestTag("app_icon_option_${variant.id}"))
+            composeTestRule.onNodeWithTag("app_icon_option_${variant.id}").performScrollTo().assertIsDisplayed()
+        }
+        composeTestRule.onNodeWithTag("app_icon_selected_badge_fluent_glass", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        assertEquals(ThemeMode.DARK, prefsRepo.userPreferences.first().themeMode)
+        assertEquals(AccentPalette.CUSTOM, prefsRepo.userPreferences.first().accentPalette)
+    }
+
+    @Test
+    fun `switching app icon updates Android launcher aliases and persists across restart`() = runTest {
+        val modelManager = OcrModelManager(context)
+        val iconManager = AppIconManager(context)
+        val vm = SettingsViewModel(
+            preferencesRepository = prefsRepo,
+            ocrModelManager = modelManager,
+            pdfRepository = pdfRepo,
+            notesRepository = notesRepo,
+            appIconManager = iconManager
+        )
+
         composeTestRule.setContent {
             EdgeDocTheme {
-                AboutScreen(onBack = {})
+                AppearanceSettingsScreen(
+                    viewModel = vm,
+                    onBack = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("appearance_settings_list")
+            .performScrollToNode(hasTestTag("app_icon_option_frosted_glass"))
+        composeTestRule.onNodeWithTag("app_icon_option_frosted_glass").performScrollTo().performClick()
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            vm.uiState.value.preferences.appIconVariant == AppIconVariant.FROSTED_GLASS
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("app_icon_selected_badge_frosted_glass", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        // Verify real PackageManager activity-alias component states
+        val pm = context.packageManager
+        assertEquals(
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            pm.getComponentEnabledSetting(iconManager.componentNameFor(AppIconVariant.FROSTED_GLASS))
+        )
+        assertEquals(
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            pm.getComponentEnabledSetting(iconManager.componentNameFor(AppIconVariant.FLUENT_GLASS))
+        )
+        assertEquals(
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            pm.getComponentEnabledSetting(iconManager.componentNameFor(AppIconVariant.SOFT_GLASS))
+        )
+        assertEquals(AppIconVariant.FROSTED_GLASS, iconManager.getCurrentlyActiveVariant())
+
+        // Simulate app restart with fresh repository + ViewModel instance
+        val restartedPrefs = PreferencesRepository(context)
+        assertEquals(AppIconVariant.FROSTED_GLASS, restartedPrefs.userPreferences.first().appIconVariant)
+
+        val restartedVm = SettingsViewModel(
+            preferencesRepository = restartedPrefs,
+            ocrModelManager = modelManager,
+            pdfRepository = pdfRepo,
+            notesRepository = notesRepo,
+            appIconManager = AppIconManager(context)
+        )
+        val collectJob = backgroundScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            restartedVm.uiState.collect {}
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            restartedVm.uiState.value.preferences.appIconVariant == AppIconVariant.FROSTED_GLASS
+        }
+        collectJob.cancel()
+    }
+
+    @Test
+    fun `ocr settings sub-screen exposes language word box contrast and model manager`() {
+        val modelManager = OcrModelManager(context)
+        val vm = SettingsViewModel(
+            preferencesRepository = prefsRepo,
+            ocrModelManager = modelManager,
+            pdfRepository = pdfRepo,
+            notesRepository = notesRepo
+        )
+        var openedModelMgr = false
+        composeTestRule.setContent {
+            EdgeDocTheme {
+                OcrSettingsScreen(
+                    viewModel = vm,
+                    onOpenModelManager = { openedModelMgr = true },
+                    onBack = {}
+                )
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("about_screen_list").assertIsDisplayed()
+        val list = composeTestRule.onNodeWithTag("ocr_settings_list")
+        list.performScrollToNode(hasTestTag("ocr_auto_word_boxes_switch"))
+        composeTestRule.onNodeWithTag("ocr_auto_word_boxes_switch").performScrollTo().assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("ocr_highlight_overlay_switch"))
+        composeTestRule.onNodeWithTag("ocr_highlight_overlay_switch").performScrollTo().assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("open_model_manager_row"))
+        composeTestRule.onNodeWithTag("open_model_manager_row").performScrollTo().performClick()
+        assertTrue(openedModelMgr)
+    }
+
+    @Test
+    fun `notes settings sub-screen exposes organization and editor defaults`() {
+        val modelManager = OcrModelManager(context)
+        val vm = SettingsViewModel(
+            preferencesRepository = prefsRepo,
+            ocrModelManager = modelManager,
+            pdfRepository = pdfRepo,
+            notesRepository = notesRepo
+        )
+        composeTestRule.setContent {
+            EdgeDocTheme {
+                NotesSettingsScreen(viewModel = vm, onBack = {})
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("notes_autosave_switch").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("notes_spellcheck_switch").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `about screen renders dynamic version developer vishay and licenses`() {
+        composeTestRule.setContent {
+            EdgeDocTheme {
+                AboutScreen(
+                    selectedAppIcon = AppIconVariant.SOFT_GLASS,
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        val list = composeTestRule.onNodeWithTag("about_screen_list")
+        list.assertIsDisplayed()
+        composeTestRule.onNodeWithTag("about_app_icon").assertIsDisplayed()
         composeTestRule.onNodeWithText("EdgeDoc").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Vikas Meena", substring = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("about_screen_list")
-            .performScrollToNode(hasText("Open-Source Licenses"))
-        composeTestRule.onNodeWithText("Open-Source Licenses").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("about_version_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("about_developer_name").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("vishay").assertIsDisplayed()
+        list.performScrollToNode(hasTestTag("about_licenses_card"))
+        composeTestRule.onNodeWithText("Open-Source Licenses").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `developer profile screen renders initials avatar vishay and fires instagram and github intents`() {
+        var hostActivity: android.app.Activity? = null
+        composeTestRule.setContent {
+            hostActivity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+            EdgeDocTheme {
+                DeveloperProfileScreen(onBack = {})
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("developer_avatar_initials").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("developer_profile_name").assertIsDisplayed()
+        composeTestRule.onNodeWithText("vishay").assertIsDisplayed()
+
+        val shadowActivity = org.robolectric.Shadows.shadowOf(requireNotNull(hostActivity))
+
+        composeTestRule.onNodeWithTag("developer_instagram_row").performScrollTo().performClick()
+        val igIntent = shadowActivity.nextStartedActivity
+        assertNotNull(igIntent)
+        assertEquals(android.content.Intent.ACTION_VIEW, igIntent.action)
+        assertEquals("https://www.instagram.com/vishuuuu_6873", igIntent.dataString)
+
+        composeTestRule.onNodeWithTag("developer_github_row").performScrollTo().performClick()
+        val ghIntent = shadowActivity.nextStartedActivity
+        assertNotNull(ghIntent)
+        assertEquals(android.content.Intent.ACTION_VIEW, ghIntent.action)
+        assertEquals("https://github.com/thegoatvishy-art", ghIntent.dataString)
+    }
+
+    @Test
+    fun `buy me a coffee screen displays Support EdgeDoc and fires external coffee url`() {
+        var hostActivity: android.app.Activity? = null
+        composeTestRule.setContent {
+            hostActivity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+            EdgeDocTheme {
+                BuyMeACoffeeScreen(onBack = {})
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("coffee_support_card").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Support EdgeDoc").assertIsDisplayed()
+        composeTestRule.onNodeWithText("If you find EdgeDoc useful, you can support its continued development.").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("coffee_support_button").performScrollTo().performClick()
+
+        val shadowActivity = org.robolectric.Shadows.shadowOf(requireNotNull(hostActivity))
+        val coffeeIntent = shadowActivity.nextStartedActivity
+        assertNotNull(coffeeIntent)
+        assertEquals(android.content.Intent.ACTION_VIEW, coffeeIntent.action)
+        assertEquals("https://buymeacoffee.com/Thegoatvishy", coffeeIntent.dataString)
     }
 
     @Test
@@ -322,7 +610,7 @@ class EdgeDocUpgradesTest {
     // --- Priority 4: OCR Image Text Long-Press Selection ---
 
     @Test
-    fun `ocr selection geometry normalizes sorts expands via handles and builds multiline selection`() {
+    fun `ocr selection geometry normalizes sorts maps zoomed coordinates accurately and builds multiline selection`() {
         val rawBoxes = listOf(
             OcrWordBox("World", 220f, 100f, 360f, 140f),
             OcrWordBox("Hello", 50f, 100f, 180f, 140f),
@@ -332,18 +620,49 @@ class EdgeDocUpgradesTest {
         val words = OcrSelectionGeometry.normalizeWordBoxes(rawBoxes, 1000, 1000)
         assertEquals(listOf("Hello", "World", "Invoice", "#42"), words.map { it.text })
 
-        val hit = OcrSelectionGeometry.findNearestWordIndex(words, 0.10f, 0.12f)
+        val hit = OcrSelectionGeometry.findWordIndexAtTap(words, 0.10f, 0.12f)
         assertEquals(0, hit)
+        // Tapping blank space must return null (transparent unselected state)
+        assertNull(OcrSelectionGeometry.findWordIndexAtTap(words, 0.85f, 0.85f))
 
         val expanded = OcrSelectionGeometry.buildSelection(words, 0, 2)
         assertNotNull(expanded)
         assertEquals("Hello World\nInvoice", expanded!!.selectedText)
         assertEquals(2, expanded.mergedRects.size)
+
+        // Verify zero coordinate drift across arbitrary zoom, pan, and portrait aspect ratio
+        val portraitVp = OcrSelectionGeometry.computeImageViewport(
+            boxWidth = 800f,
+            boxHeight = 1000f,
+            imageWidth = 1000,
+            imageHeight = 2000
+        )
+        assertEquals(500f, portraitVp.imgDisplayWidth, 0.01f)
+        assertEquals(150f, portraitVp.imgOffsetX, 0.01f)
+
+        val targetNorm = Offset(0.32f, 0.64f)
+        val screenPt = OcrSelectionGeometry.normalizedToScreen(
+            normX = targetNorm.x,
+            normY = targetNorm.y,
+            viewport = portraitVp,
+            scale = 2.5f,
+            panX = 110f,
+            panY = -75f
+        )
+        val roundTrip = OcrSelectionGeometry.screenToNormalized(
+            screenPos = screenPt,
+            viewport = portraitVp,
+            scale = 2.5f,
+            panX = 110f,
+            panY = -75f
+        )
+        assertEquals(targetNorm.x, roundTrip.x, 0.001f)
+        assertEquals(targetNorm.y, roundTrip.y, 0.001f)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `ocr viewmodel and floating selection toolbar support word selection handles select all and actions`() = runTest {
+    fun `ocr viewmodel and offline floating selection toolbar support tap long press drag handles select all and clear`() = runTest {
         val modelManager = OcrModelManager(context)
         val ocrEngine = OcrEngine(context, modelManager)
         val ocrVm = OcrViewModel(ocrEngine, modelManager, notesRepo, prefsRepo)
@@ -357,22 +676,42 @@ class EdgeDocUpgradesTest {
             bitmap = bmp,
             boxes = listOf(
                 OcrWordBox("EdgeDoc", 20f, 20f, 150f, 60f),
-                OcrWordBox("Utility", 170f, 20f, 320f, 60f)
+                OcrWordBox("Utility", 170f, 20f, 320f, 60f),
+                OcrWordBox("Offline", 20f, 100f, 160f, 140f)
             ),
             imageWidth = 400,
             imageHeight = 200
         )
 
+        // Tap selects individual word cleanly; tapping background clears selection
+        ocrVm.tapWordAt(0.55f, 0.20f)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            ocrVm.uiState.value.activeSelection?.selectedText == "Utility"
+        }
+        ocrVm.tapWordAt(0.90f, 0.90f)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            ocrVm.uiState.value.activeSelection == null
+        }
+
+        // Long-press and drag expands across adjacent words and lines
         ocrVm.startWordSelectionAt(0.15f, 0.20f)
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             ocrVm.uiState.value.activeSelection?.selectedText == "EdgeDoc"
         }
 
-        ocrVm.updateSelectionEndHandle(0.65f, 0.20f)
+        ocrVm.dragSelectionTo(0.20f, 0.60f)
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
-            ocrVm.uiState.value.activeSelection?.selectedText == "EdgeDoc Utility"
+            ocrVm.uiState.value.activeSelection?.selectedText == "EdgeDoc Utility\nOffline"
+        }
+
+        ocrVm.updateSelectionStartHandle(0.55f, 0.20f)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            ocrVm.uiState.value.activeSelection?.selectedText == "Utility\nOffline"
         }
 
         ocrVm.clearImageSelection()
@@ -384,7 +723,7 @@ class EdgeDocUpgradesTest {
         ocrVm.selectAllDetectedWords()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
-            ocrVm.uiState.value.activeSelection?.selectedText == "EdgeDoc Utility"
+            ocrVm.uiState.value.activeSelection?.selectedText == "EdgeDoc Utility\nOffline"
         }
         collectJob.cancel()
 
@@ -395,10 +734,8 @@ class EdgeDocUpgradesTest {
                     selectedText = "EdgeDoc Utility",
                     onCopy = { actions += "Copy" },
                     onShare = { actions += "Share" },
-                    onSearchOnline = { actions += "Search" },
-                    onTranslate = { actions += "Translate" },
                     onSelectAll = { actions += "SelectAll" },
-                    onClose = { actions += "Close" }
+                    onClear = { actions += "Clear" }
                 )
             }
         }
@@ -406,11 +743,83 @@ class EdgeDocUpgradesTest {
         composeTestRule.onNodeWithTag("ocr_sel_toolbar").assertIsDisplayed()
         composeTestRule.onNodeWithTag("ocr_sel_copy").performClick()
         composeTestRule.onNodeWithTag("ocr_sel_share").performClick()
-        composeTestRule.onNodeWithTag("ocr_sel_search").performClick()
-        composeTestRule.onNodeWithTag("ocr_sel_translate").performClick()
         composeTestRule.onNodeWithTag("ocr_sel_select_all").performClick()
-        composeTestRule.onNodeWithTag("ocr_sel_close").performClick()
-        assertEquals(listOf("Copy", "Share", "Search", "Translate", "SelectAll", "Close"), actions)
+        composeTestRule.onNodeWithTag("ocr_sel_clear").performClick()
+        composeTestRule.onNodeWithTag("ocr_sel_search").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("ocr_sel_translate").assertDoesNotExist()
+        assertEquals(listOf("Copy", "Share", "SelectAll", "Clear"), actions)
+    }
+
+    @Test
+    fun `ocr interactive image canvas keeps unselected boxes hidden selects on tap copies only selected text and shows feedback`() {
+        val bmp = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+        val words = OcrSelectionGeometry.normalizeWordBoxes(
+            boxes = listOf(
+                OcrWordBox("EdgeDoc", 120f, 160f, 280f, 240f),
+                OcrWordBox("Footer", 40f, 340f, 160f, 380f)
+            ),
+            imageWidth = 400,
+            imageHeight = 400
+        )
+        var selectionState: com.example.ui.ocr.OcrImageTextSelection? = null
+        var copiedText = ""
+
+        composeTestRule.setContent {
+            val state = androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf<com.example.ui.ocr.OcrImageTextSelection?>(null)
+            }
+            selectionState = state.value
+            EdgeDocTheme {
+                OcrInteractiveImageCanvas(
+                    bitmap = bmp,
+                    normalizedWords = words,
+                    activeSelection = state.value,
+                    showWordBoxes = false,
+                    hapticsEnabled = false,
+                    onTapWordAt = { nx, ny ->
+                        val hit = OcrSelectionGeometry.findWordIndexAtTap(words, nx, ny)
+                        state.value = hit?.let { OcrSelectionGeometry.buildSelection(words, it, it) }
+                    },
+                    onLongPressWordAt = { nx, ny ->
+                        val hit = OcrSelectionGeometry.findNearestWordIndex(words, nx, ny)
+                        state.value = hit?.let { OcrSelectionGeometry.buildSelection(words, it, it) }
+                    },
+                    onDragSelectionTo = { _, _ -> },
+                    onDragStartHandle = { _, _ -> },
+                    onDragEndHandle = { _, _ -> },
+                    onClearSelection = { state.value = null },
+                    onCopySelection = { copied -> copiedText = copied },
+                    onShareSelection = {},
+                    onSelectAllWords = { state.value = OcrSelectionGeometry.buildSelection(words, 0, words.lastIndex) }
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        // Nothing selected initially: toolbar and handles must NOT exist
+        composeTestRule.onNodeWithTag("ocr_sel_toolbar").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("ocr_sel_start_handle").assertDoesNotExist()
+
+        // Tap center word ("EdgeDoc")
+        composeTestRule.onNodeWithTag("ocr_interactive_image_canvas").performTouchInput {
+            click(center)
+        }
+        composeTestRule.waitForIdle()
+        assertEquals("EdgeDoc", selectionState?.selectedText)
+        composeTestRule.onNodeWithTag("ocr_sel_toolbar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("ocr_sel_start_handle").assertIsDisplayed()
+
+        // Copy only selected text ("EdgeDoc", NOT "Footer") and show immediate visual feedback
+        composeTestRule.onNodeWithTag("ocr_sel_copy").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("EdgeDoc", copiedText)
+        composeTestRule.onNodeWithTag("ocr_copied_feedback_pill").assertIsDisplayed()
+
+        // Clear selection removes toolbar and handles cleanly
+        composeTestRule.onNodeWithTag("ocr_sel_clear").performClick()
+        composeTestRule.waitForIdle()
+        assertNull(selectionState)
+        composeTestRule.onNodeWithTag("ocr_sel_toolbar").assertDoesNotExist()
     }
 
     // --- Priority 5: Advanced Notes Editor, Rich Formatting, Typing Style & Extra Notes ---

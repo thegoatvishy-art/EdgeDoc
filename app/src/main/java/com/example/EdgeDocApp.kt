@@ -14,6 +14,8 @@ import com.example.data.preferences.PreferencesRepository
 import com.example.data.scanner.ScannerRepository
 import com.example.data.update.AppUpdateManager
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -57,6 +59,9 @@ class AppContainer(context: Context) {
     val appUpdateManager: AppUpdateManager by lazy {
         AppUpdateManager(cacheDir = appContext.cacheDir, configuredManifestUrl = null)
     }
+    val appIconManager: com.example.data.preferences.AppIconManager by lazy {
+        com.example.data.preferences.AppIconManager(appContext)
+    }
 }
 
 class EdgeDocApp : Application() {
@@ -67,5 +72,12 @@ class EdgeDocApp : Application() {
         super.onCreate()
         runCatching { PDFBoxResourceLoader.init(applicationContext) }
         container = AppContainer(this)
+        // Reconcile persisted launcher alias cleanly on startup if needed
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching {
+                val saved = container.preferencesRepository.userPreferences.first().appIconVariant
+                container.appIconManager.syncIfNeeded(saved)
+            }
+        }
     }
 }

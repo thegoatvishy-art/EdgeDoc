@@ -23,13 +23,52 @@
             android:name=".MainActivity"
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/Theme.EdgeDoc">
+            android:theme="@style/Theme.EdgeDoc" />
+
+        <activity-alias
+            android:name=".LauncherFluent"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_fluent"
+            android:roundIcon="@mipmap/ic_launcher_fluent_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSoft"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_soft"
+            android:roundIcon="@mipmap/ic_launcher_soft_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherFrosted"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_frosted"
+            android:roundIcon="@mipmap/ic_launcher_frosted_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <provider
             android:name="androidx.core.content.FileProvider"

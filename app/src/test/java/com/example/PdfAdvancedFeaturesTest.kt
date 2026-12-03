@@ -38,7 +38,7 @@ import com.example.ui.pdf.PdfReaderViewModel
 import com.example.ui.pdf.PdfTextModeView
 import com.example.ui.pdf.PdfTextSelectionToolbar
 import com.example.ui.pdf.PdfToolsSheetType
-import com.example.ui.settings.SettingsScreen
+import com.example.ui.settings.PdfSettingsScreen
 import com.example.ui.settings.SettingsViewModel
 import com.example.ui.theme.EdgeDocTheme
 import com.sun.net.httpserver.HttpServer
@@ -536,7 +536,7 @@ class PdfAdvancedFeaturesTest {
     }
 
     @Test
-    fun `feature 11 - settings screen exposes PDF reader settings controls`() {
+    fun `feature 11 - pdf settings screen exposes PDF reader settings controls`() {
         val modelManager = OcrModelManager(context)
         val settingsVm = SettingsViewModel(
             preferencesRepository = prefsRepo,
@@ -547,19 +547,18 @@ class PdfAdvancedFeaturesTest {
 
         composeTestRule.setContent {
             EdgeDocTheme {
-                SettingsScreen(
+                PdfSettingsScreen(
                     viewModel = settingsVm,
-                    onOpenModelManager = {},
                     onBack = {}
                 )
             }
         }
 
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_lazy_list")
+        composeTestRule.onNodeWithTag("pdf_settings_list")
             .performScrollToNode(hasTestTag("pdf_setting_scroll_horizontal_paged"))
         composeTestRule.onNodeWithTag("pdf_setting_scroll_horizontal_paged").performClick()
-        composeTestRule.onNodeWithTag("settings_lazy_list")
+        composeTestRule.onNodeWithTag("pdf_settings_list")
             .performScrollToNode(hasTestTag("pdf_setting_remember_pos_switch"))
         composeTestRule.onNodeWithTag("pdf_setting_remember_pos_switch")
             .performScrollTo()

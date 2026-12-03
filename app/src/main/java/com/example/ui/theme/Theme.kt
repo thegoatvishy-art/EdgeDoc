@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowCompat
 import com.example.data.preferences.AccentPalette
 import com.example.data.preferences.ThemeMode
@@ -85,7 +86,8 @@ private val DarkColorScheme = darkColorScheme(
 private fun applyAccentPalette(
     base: ColorScheme,
     palette: AccentPalette,
-    darkTheme: Boolean
+    darkTheme: Boolean,
+    customAccentColorArgb: Long = 0xFF4CAF50L
 ): ColorScheme {
     return when (palette) {
         AccentPalette.MONET_DYNAMIC, AccentPalette.INDIGO -> base
@@ -158,6 +160,34 @@ private fun applyAccentPalette(
                 onSecondaryContainer = Color(0xFF042F2E)
             )
         }
+        AccentPalette.CUSTOM -> {
+            val hsl = FloatArray(3)
+            ColorUtils.colorToHSL(customAccentColorArgb.toInt(), hsl)
+            val hue = hsl[0]
+            val sat = hsl[1].coerceIn(0.35f, 0.85f)
+            if (darkTheme) {
+                val primaryColor = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.72f)))
+                val onPrimaryColor = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.14f)))
+                val containerColor = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat * 0.85f, 0.24f)))
+                val onContainerColor = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.90f)))
+                base.copy(
+                    primary = primaryColor,
+                    onPrimary = onPrimaryColor,
+                    primaryContainer = containerColor,
+                    onPrimaryContainer = onContainerColor
+                )
+            } else {
+                val primaryColor = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.36f)))
+                val containerColor = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat * 0.85f, 0.90f)))
+                val onContainerColor = Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, 0.14f)))
+                base.copy(
+                    primary = primaryColor,
+                    onPrimary = Color.White,
+                    primaryContainer = containerColor,
+                    onPrimaryContainer = onContainerColor
+                )
+            }
+        }
     }
 }
 
@@ -174,6 +204,7 @@ fun EdgeDocTheme(
     themeMode: ThemeMode = ThemeMode.LIGHT,
     dynamicColor: Boolean = true,
     accentPalette: AccentPalette = AccentPalette.MONET_DYNAMIC,
+    customAccentColorArgb: Long = 0xFF4CAF50L,
     animationsEnabled: Boolean = true,
     reducedMotion: Boolean = false,
     content: @Composable () -> Unit
@@ -195,7 +226,7 @@ fun EdgeDocTheme(
         }
         else -> {
             val base = if (darkTheme) DarkColorScheme else LightColorScheme
-            applyAccentPalette(base, accentPalette, darkTheme)
+            applyAccentPalette(base, accentPalette, darkTheme, customAccentColorArgb)
         }
     }
 

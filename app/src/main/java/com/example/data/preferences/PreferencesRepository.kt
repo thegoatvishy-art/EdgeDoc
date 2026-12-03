@@ -27,7 +27,8 @@ enum class AccentPalette(val label: String) {
     INDIGO("Editorial Indigo"),
     TEAL("Forest Teal"),
     ROSE("Terracotta Rose"),
-    AMBER("Warm Amber")
+    AMBER("Warm Amber"),
+    CUSTOM("Custom")
 }
 
 enum class UiDensity(val label: String) {
@@ -120,13 +121,14 @@ data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val dynamicColor: Boolean = true,
     val accentPalette: AccentPalette = AccentPalette.MONET_DYNAMIC,
+    val customAccentColorArgb: Long = 0xFF4CAF50L,
     val uiDensity: UiDensity = UiDensity.COMFORTABLE,
     val animationsEnabled: Boolean = true,
     val reducedMotion: Boolean = false,
     val dockSwipeHaptics: Boolean = true,
     val defaultOcrLanguage: OcrLanguage = OcrLanguage.AUTO,
     val ocrAutoDetectWordBoxes: Boolean = true,
-    val ocrHighlightWordOverlay: Boolean = true,
+    val ocrHighlightWordOverlay: Boolean = false,
     val ocrEnhanceContrastDefault: Boolean = true,
     val pdfSortOption: PdfSortOption = PdfSortOption.DATE_MODIFIED,
     val notesSortOption: NotesSortOption = NotesSortOption.RECENTLY_UPDATED,
@@ -149,7 +151,8 @@ data class UserPreferences(
     val pdfRememberReadingPosition: Boolean = true,
     val pdfTextModeFontSizeSp: Int = 17,
     val pdfTopDockPinnedActions: List<String> = PdfTopDockAction.DEFAULT_PINNED_IDS,
-    val lastUpdateCheckAtMillis: Long = 0L
+    val lastUpdateCheckAtMillis: Long = 0L,
+    val appIconVariant: AppIconVariant = AppIconVariant.DEFAULT
 )
 
 private val Context.edgeDocDataStore: DataStore<Preferences> by preferencesDataStore(name = "edgedoc_prefs")
@@ -160,6 +163,7 @@ class PreferencesRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val ACCENT_PALETTE = stringPreferencesKey("accent_palette")
+        val CUSTOM_ACCENT_COLOR = longPreferencesKey("custom_accent_color")
         val UI_DENSITY = stringPreferencesKey("ui_density")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
@@ -189,6 +193,7 @@ class PreferencesRepository(private val context: Context) {
         val PDF_TEXT_MODE_FONT_SIZE = intPreferencesKey("pdf_text_mode_font_size")
         val PDF_TOP_DOCK_PINNED = stringPreferencesKey("pdf_top_dock_pinned")
         val LAST_UPDATE_CHECK_AT = longPreferencesKey("last_update_check_at")
+        val APP_ICON_VARIANT = stringPreferencesKey("app_icon_variant")
     }
 
     val userPreferences: Flow<UserPreferences> = context.edgeDocDataStore.data
@@ -208,6 +213,7 @@ class PreferencesRepository(private val context: Context) {
                 accentPalette = prefs[Keys.ACCENT_PALETTE]?.let {
                     runCatching { AccentPalette.valueOf(it) }.getOrNull()
                 } ?: AccentPalette.MONET_DYNAMIC,
+                customAccentColorArgb = prefs[Keys.CUSTOM_ACCENT_COLOR] ?: 0xFF4CAF50L,
                 uiDensity = prefs[Keys.UI_DENSITY]?.let {
                     runCatching { UiDensity.valueOf(it) }.getOrNull()
                 } ?: UiDensity.COMFORTABLE,
@@ -218,7 +224,7 @@ class PreferencesRepository(private val context: Context) {
                     OcrLanguage.entries.firstOrNull { it.code == code }
                 } ?: OcrLanguage.AUTO,
                 ocrAutoDetectWordBoxes = prefs[Keys.OCR_AUTO_DETECT_BOXES] ?: true,
-                ocrHighlightWordOverlay = prefs[Keys.OCR_HIGHLIGHT_OVERLAY] ?: true,
+                ocrHighlightWordOverlay = prefs[Keys.OCR_HIGHLIGHT_OVERLAY] ?: false,
                 ocrEnhanceContrastDefault = prefs[Keys.OCR_ENHANCE_CONTRAST_DEFAULT] ?: true,
                 pdfSortOption = prefs[Keys.PDF_SORT]?.let {
                     runCatching { PdfSortOption.valueOf(it) }.getOrNull()
@@ -250,7 +256,8 @@ class PreferencesRepository(private val context: Context) {
                 pdfRememberReadingPosition = prefs[Keys.PDF_REMEMBER_POSITION] ?: true,
                 pdfTextModeFontSizeSp = (prefs[Keys.PDF_TEXT_MODE_FONT_SIZE] ?: 17).coerceIn(13, 26),
                 pdfTopDockPinnedActions = PdfTopDockAction.parseIds(prefs[Keys.PDF_TOP_DOCK_PINNED]),
-                lastUpdateCheckAtMillis = prefs[Keys.LAST_UPDATE_CHECK_AT] ?: 0L
+                lastUpdateCheckAtMillis = prefs[Keys.LAST_UPDATE_CHECK_AT] ?: 0L,
+                appIconVariant = AppIconVariant.fromId(prefs[Keys.APP_ICON_VARIANT])
             )
         }
 
@@ -273,6 +280,14 @@ class PreferencesRepository(private val context: Context) {
         context.edgeDocDataStore.edit {
             it[Keys.ACCENT_PALETTE] = palette.name
             it[Keys.DYNAMIC_COLOR] = (palette == AccentPalette.MONET_DYNAMIC)
+        }
+    }
+
+    suspend fun setCustomAccentColor(argb: Long) {
+        context.edgeDocDataStore.edit {
+            it[Keys.CUSTOM_ACCENT_COLOR] = argb
+            it[Keys.ACCENT_PALETTE] = AccentPalette.CUSTOM.name
+            it[Keys.DYNAMIC_COLOR] = false
         }
     }
 
@@ -397,5 +412,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setLastUpdateCheckAtMillis(timestampMillis: Long) {
         context.edgeDocDataStore.edit { it[Keys.LAST_UPDATE_CHECK_AT] = timestampMillis }
+    }
+
+    suspend fun setAppIconVariant(variant: AppIconVariant) {
+        context.edgeDocDataStore.edit { it[Keys.APP_ICON_VARIANT] = variant.id }
     }
 }

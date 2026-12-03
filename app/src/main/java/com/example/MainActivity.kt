@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
                 themeMode = prefs.themeMode,
                 dynamicColor = prefs.dynamicColor,
                 accentPalette = prefs.accentPalette,
+                customAccentColorArgb = prefs.customAccentColorArgb,
                 animationsEnabled = prefs.animationsEnabled,
                 reducedMotion = prefs.reducedMotion
             ) {

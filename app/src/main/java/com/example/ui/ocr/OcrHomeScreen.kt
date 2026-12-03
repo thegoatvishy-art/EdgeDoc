@@ -529,26 +529,19 @@ fun OcrHomeScreen(
                                     activeSelection = uiState.activeSelection,
                                     showWordBoxes = uiState.showWordOverlay,
                                     hapticsEnabled = true,
+                                    onTapWordAt = viewModel::tapWordAt,
                                     onLongPressWordAt = viewModel::startWordSelectionAt,
+                                    onDragSelectionTo = viewModel::dragSelectionTo,
                                     onDragStartHandle = viewModel::updateSelectionStartHandle,
                                     onDragEndHandle = viewModel::updateSelectionEndHandle,
                                     onClearSelection = viewModel::clearImageSelection,
                                     onCopySelection = { selected ->
                                         copyToClipboard(context, selected)
-                                        viewModel.clearImageSelection()
-                                        viewModel.showStatusBanner("Selection copied")
+                                        viewModel.showStatusBanner("Copied selected text")
                                     },
                                     onShareSelection = { selected ->
                                         shareText(context, selected)
                                         viewModel.clearImageSelection()
-                                    },
-                                    onSearchOnlineSelection = { selected ->
-                                        val encoded = URLEncoder.encode(selected.take(200), "UTF-8")
-                                        openBrowserUrl(context, "https://www.google.com/search?q=$encoded")
-                                        viewModel.clearImageSelection()
-                                    },
-                                    onTranslateSelection = { selected ->
-                                        viewModel.openTranslateForText(selected)
                                     },
                                     onSelectAllWords = viewModel::selectAllDetectedWords,
                                     modifier = Modifier

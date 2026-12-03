@@ -1,15 +1,10 @@
 package com.example.ui.settings
 
-import android.os.Build
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,112 +13,309 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.DocumentScanner
-import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PictureAsPdf
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.BuildConfig
 import com.example.R
-import com.example.data.ocr.ModelInstallStatus
-import com.example.data.pdf.HighlightColorOption
-import com.example.data.preferences.AccentPalette
-import com.example.data.preferences.NotesSortOption
-import com.example.data.preferences.OcrLanguage
-import com.example.data.preferences.PdfDefaultFitMode
-import com.example.data.preferences.PdfPageBackground
-import com.example.data.preferences.PdfScrollOrientation
-import com.example.data.preferences.ThemeMode
-import com.example.data.preferences.UiDensity
-import com.example.data.update.AppUpdateState
-import com.example.util.Formatters
 
-@OptIn(ExperimentalMaterial3Api::class)
+enum class SettingsDestination {
+    APPEARANCE,
+    PDF,
+    OCR,
+    NOTES,
+    ABOUT,
+    DEVELOPER_PROFILE,
+    BUY_ME_A_COFFEE
+}
+
+private data class SettingsSearchEntry(
+    val id: String,
+    val destination: SettingsDestination,
+    val categoryGroup: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val keywords: List<String>
+)
+
+private val SettingsSearchIndex: List<SettingsSearchEntry> = listOf(
+    // Primary Categories
+    SettingsSearchEntry(
+        id = "cat_appearance",
+        destination = SettingsDestination.APPEARANCE,
+        categoryGroup = "UI & Appearance",
+        title = "Appearance",
+        subtitle = "Themes, colors, interface customization and app icons",
+        icon = Icons.Outlined.Palette,
+        keywords = listOf("ui", "appearance", "theme", "colors", "interface", "icons")
+    ),
+    SettingsSearchEntry(
+        id = "cat_pdf",
+        destination = SettingsDestination.PDF,
+        categoryGroup = "Documents",
+        title = "PDF Settings",
+        subtitle = "PDF viewer, reading and page preferences",
+        icon = Icons.Outlined.PictureAsPdf,
+        keywords = listOf("pdf", "reader", "viewer", "document", "reading", "page")
+    ),
+    SettingsSearchEntry(
+        id = "cat_ocr",
+        destination = SettingsDestination.OCR,
+        categoryGroup = "Documents",
+        title = "OCR Settings",
+        subtitle = "Text extraction preferences",
+        icon = Icons.Outlined.DocumentScanner,
+        keywords = listOf("ocr", "text", "extractor", "scan", "recognition")
+    ),
+    SettingsSearchEntry(
+        id = "cat_notes",
+        destination = SettingsDestination.NOTES,
+        categoryGroup = "Documents",
+        title = "Notes Settings",
+        subtitle = "Notes editor and saving preferences",
+        icon = Icons.Outlined.EditNote,
+        keywords = listOf("notes", "editor", "saving", "writing", "markdown")
+    ),
+    SettingsSearchEntry(
+        id = "cat_about",
+        destination = SettingsDestination.ABOUT,
+        categoryGroup = "About & Developer",
+        title = "About EdgeDoc",
+        subtitle = "App version, information and credits",
+        icon = Icons.Outlined.Info,
+        keywords = listOf("about", "edgedoc", "version", "credits", "licenses", "privacy")
+    ),
+    SettingsSearchEntry(
+        id = "cat_developer",
+        destination = SettingsDestination.DEVELOPER_PROFILE,
+        categoryGroup = "About & Developer",
+        title = "Developer Profile",
+        subtitle = "Profile, Instagram and GitHub",
+        icon = Icons.Outlined.Person,
+        keywords = listOf("developer", "profile", "vishay", "instagram", "github", "author", "credit")
+    ),
+    SettingsSearchEntry(
+        id = "cat_coffee",
+        destination = SettingsDestination.BUY_ME_A_COFFEE,
+        categoryGroup = "About & Developer",
+        title = "Buy Me a Coffee",
+        subtitle = "Support EdgeDoc development",
+        icon = Icons.Outlined.LocalCafe,
+        keywords = listOf("buy", "coffee", "support", "donate", "sponsor", "edgedoc")
+    ),
+
+    // Granular Settings inside Appearance
+    SettingsSearchEntry(
+        id = "app_theme_mode",
+        destination = SettingsDestination.APPEARANCE,
+        categoryGroup = "UI & Appearance · Appearance",
+        title = "Theme Mode",
+        subtitle = "Light, Dark and System Default appearance",
+        icon = Icons.Outlined.Palette,
+        keywords = listOf("light", "dark", "system", "night", "mode", "theme")
+    ),
+    SettingsSearchEntry(
+        id = "app_dynamic_color",
+        destination = SettingsDestination.APPEARANCE,
+        categoryGroup = "UI & Appearance · Appearance",
+        title = "Material You Dynamic Color",
+        subtitle = "Wallpaper-based Monet palette on Android 12+",
+        icon = Icons.Outlined.Palette,
+        keywords = listOf("monet", "material you", "dynamic", "wallpaper", "color")
+    ),
+    SettingsSearchEntry(
+        id = "app_accent_color",
+        destination = SettingsDestination.APPEARANCE,
+        categoryGroup = "UI & Appearance · Appearance",
+        title = "Accent & Custom Color",
+        subtitle = "Indigo, Teal, Rose, Amber presets or custom color picker",
+        icon = Icons.Outlined.Palette,
+        keywords = listOf("accent", "custom", "color", "preset", "indigo", "teal", "rose", "amber")
+    ),
+    SettingsSearchEntry(
+        id = "app_icon_variant",
+        destination = SettingsDestination.APPEARANCE,
+        categoryGroup = "UI & Appearance · Appearance",
+        title = "App Icon",
+        subtitle = "Fluent Glass, Soft Glass and Frosted Glass launcher icons",
+        icon = Icons.Outlined.Palette,
+        keywords = listOf("app icon", "launcher", "fluent glass", "soft glass", "frosted glass")
+    ),
+    SettingsSearchEntry(
+        id = "app_interface_motion",
+        destination = SettingsDestination.APPEARANCE,
+        categoryGroup = "UI & Appearance · Appearance",
+        title = "Interface Density, Motion & Haptics",
+        subtitle = "UI spacing density, spring animations, reduce motion and dock haptics",
+        icon = Icons.Outlined.Palette,
+        keywords = listOf("density", "compact", "comfortable", "animation", "fluid", "motion", "haptic", "dock", "swipe")
+    ),
+
+    // Granular Settings inside PDF Settings
+    SettingsSearchEntry(
+        id = "pdf_scroll",
+        destination = SettingsDestination.PDF,
+        categoryGroup = "Documents · PDF Settings",
+        title = "PDF Page Scrolling & Transitions",
+        subtitle = "Vertical continuous, vertical paged or horizontal paged",
+        icon = Icons.Outlined.PictureAsPdf,
+        keywords = listOf("scroll", "vertical", "horizontal", "continuous", "paged", "transition")
+    ),
+    SettingsSearchEntry(
+        id = "pdf_zoom_fit",
+        destination = SettingsDestination.PDF,
+        categoryGroup = "Documents · PDF Settings",
+        title = "Default Zoom, Fit Mode & Spacing",
+        subtitle = "Fit width or page, default zoom level and page gap",
+        icon = Icons.Outlined.PictureAsPdf,
+        keywords = listOf("zoom", "fit", "width", "page", "spacing", "gap")
+    ),
+    SettingsSearchEntry(
+        id = "pdf_background_night",
+        destination = SettingsDestination.PDF,
+        categoryGroup = "Documents · PDF Settings",
+        title = "Page Background & Default Night Mode",
+        subtitle = "White, sepia, gray, charcoal canvas and automatic inversion",
+        icon = Icons.Outlined.PictureAsPdf,
+        keywords = listOf("background", "sepia", "charcoal", "night mode", "invert", "canvas")
+    ),
+    SettingsSearchEntry(
+        id = "pdf_annotations_pos",
+        destination = SettingsDestination.PDF,
+        categoryGroup = "Documents · PDF Settings",
+        title = "Highlights, Note Markers & Reading Position",
+        subtitle = "Restore last read page, highlight color, markers and toolbar reset",
+        icon = Icons.Outlined.PictureAsPdf,
+        keywords = listOf("highlight", "marker", "position", "restore", "toolbar", "reset", "library", "refresh", "cache")
+    ),
+
+    // Granular Settings inside OCR Settings
+    SettingsSearchEntry(
+        id = "ocr_language",
+        destination = SettingsDestination.OCR,
+        categoryGroup = "Documents · OCR Settings",
+        title = "Default OCR Language",
+        subtitle = "Auto Detect, English (Latin / Hinglish) or Hindi (Devanagari)",
+        icon = Icons.Outlined.DocumentScanner,
+        keywords = listOf("language", "english", "hindi", "hinglish", "devanagari", "latin", "auto")
+    ),
+    SettingsSearchEntry(
+        id = "ocr_word_boxes",
+        destination = SettingsDestination.OCR,
+        categoryGroup = "Documents · OCR Settings",
+        title = "Word Region Detection & Contrast",
+        subtitle = "Selectable word boxes, word overlay and contrast enhancement",
+        icon = Icons.Outlined.DocumentScanner,
+        keywords = listOf("word", "box", "overlay", "contrast", "selection", "image")
+    ),
+    SettingsSearchEntry(
+        id = "ocr_models_history",
+        destination = SettingsDestination.OCR,
+        categoryGroup = "Documents · OCR Settings",
+        title = "OCR Model Manager & History",
+        subtitle = "Download offline script models, check updates or clear OCR history",
+        icon = Icons.Outlined.DocumentScanner,
+        keywords = listOf("model", "manager", "download", "update", "history", "clear")
+    ),
+
+    // Granular Settings inside Notes Settings
+    SettingsSearchEntry(
+        id = "notes_sort",
+        destination = SettingsDestination.NOTES,
+        categoryGroup = "Documents · Notes Settings",
+        title = "Notes Sort Order",
+        subtitle = "Sort by recently updated or alphabetically",
+        icon = Icons.Outlined.EditNote,
+        keywords = listOf("sort", "alphabetical", "recent", "order")
+    ),
+    SettingsSearchEntry(
+        id = "notes_typography",
+        destination = SettingsDestination.NOTES,
+        categoryGroup = "Documents · Notes Settings",
+        title = "Default Font Family & Size",
+        subtitle = "Plus Jakarta Sans, Lora Serif or JetBrains Mono (12sp–28sp)",
+        icon = Icons.Outlined.EditNote,
+        keywords = listOf("font", "size", "typography", "jakarta", "lora", "mono")
+    ),
+    SettingsSearchEntry(
+        id = "notes_autosave_spell",
+        destination = SettingsDestination.NOTES,
+        categoryGroup = "Documents · Notes Settings",
+        title = "Auto-save & Spell Check",
+        subtitle = "Automatic saving and keyboard spell check suggestions",
+        icon = Icons.Outlined.EditNote,
+        keywords = listOf("autosave", "auto-save", "save", "spell", "check", "autocorrect")
+    )
+)
+
 @Composable
 fun SettingsScreen(
-    viewModel: SettingsViewModel,
-    onOpenModelManager: () -> Unit,
-    onBack: () -> Unit,
-    onOpenAbout: () -> Unit = {}
+    onOpenDestination: (SettingsDestination) -> Unit,
+    onBack: () -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
-    var showClearHistoryDialog by remember { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val normalizedQuery = searchQuery.trim().lowercase()
 
-    LaunchedEffect(uiState.statusMessage) {
-        val msg = uiState.statusMessage
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearStatusMessage()
+    BackHandler(enabled = normalizedQuery.isNotEmpty()) {
+        searchQuery = ""
+    }
+
+    val searchResults = remember(normalizedQuery) {
+        if (normalizedQuery.isBlank()) {
+            emptyList()
+        } else {
+            val tokens = normalizedQuery.split(" ").filter { it.isNotBlank() }
+            SettingsSearchIndex.filter { entry ->
+                tokens.all { token ->
+                    entry.title.lowercase().contains(token) ||
+                        entry.subtitle.lowercase().contains(token) ||
+                        entry.categoryGroup.lowercase().contains(token) ||
+                        entry.keywords.any { it.contains(token) }
+                }
+            }
         }
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("settings_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back)
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+            PreferencesTopBar(
+                title = stringResource(R.string.preferences_title),
+                onBack = onBack,
+                backButtonTestTag = "settings_back_button"
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Box(
@@ -137,686 +329,206 @@ fun SettingsScreen(
                     .widthIn(max = 720.dp)
                     .fillMaxSize()
                     .testTag("settings_lazy_list"),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp)
             ) {
-                // 1. Appearance
-                item(key = "sec_appearance") {
-                    SettingsCategoryCard(
-                        title = "1. Appearance",
-                        icon = Icons.Outlined.Palette,
-                        testTagName = "settings_category_appearance"
-                    ) {
-                        Text(text = "Theme Mode", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ThemeMode.entries.forEach { mode ->
-                                val label = when (mode) {
-                                    ThemeMode.LIGHT -> stringResource(R.string.theme_light)
-                                    ThemeMode.DARK -> stringResource(R.string.theme_dark)
-                                    ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
-                                }
-                                FilterChip(
-                                    selected = uiState.preferences.themeMode == mode,
-                                    onClick = { viewModel.setThemeMode(mode) },
-                                    label = { Text(label) },
-                                    modifier = Modifier.testTag("theme_chip_${mode.name.lowercase()}")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(text = "Accent Palette", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AccentPalette.entries.forEach { palette ->
-                                val showPalette = palette != AccentPalette.MONET_DYNAMIC ||
-                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                                if (showPalette) {
-                                    val swatchColor = when (palette) {
-                                        AccentPalette.MONET_DYNAMIC -> MaterialTheme.colorScheme.primary
-                                        AccentPalette.INDIGO -> Color(0xFF1A4B8C)
-                                        AccentPalette.TEAL -> Color(0xFF0F766E)
-                                        AccentPalette.ROSE -> Color(0xFFBE123C)
-                                        AccentPalette.AMBER -> Color(0xFFB45309)
-                                    }
-                                    FilterChip(
-                                        selected = uiState.preferences.accentPalette == palette,
-                                        onClick = { viewModel.setAccentPalette(palette) },
-                                        leadingIcon = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(12.dp)
-                                                    .clip(CircleShape)
-                                                    .background(swatchColor)
-                                            )
-                                        },
-                                        label = { Text(palette.label) },
-                                        modifier = Modifier.testTag("accent_chip_${palette.name.lowercase()}")
+                // Full-width pill search bar directly under Preferences header
+                item(key = "settings_search_bar") {
+                    TextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = {
+                            Text(
+                                text = "Search settings...",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.testTag("settings_search_clear")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Clear,
+                                        contentDescription = "Clear search",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                        }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(999.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_search_input")
+                    )
+                }
 
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                            SettingsSwitchRow(
-                                title = stringResource(R.string.settings_dynamic_color),
-                                subtitle = stringResource(R.string.settings_dynamic_color_desc),
-                                checked = uiState.preferences.dynamicColor,
-                                onCheckedChange = viewModel::setDynamicColor,
-                                testTagName = "dynamic_color_switch"
+                if (normalizedQuery.isNotEmpty()) {
+                    if (searchResults.isEmpty()) {
+                        item(key = "settings_search_empty") {
+                            Surface(
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_search_empty_state")
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 32.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.SearchOff,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                    Text(
+                                        text = "No results found",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "No settings match \"$searchQuery\".",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    TextButton(
+                                        onClick = { searchQuery = "" },
+                                        modifier = Modifier.testTag("settings_search_reset_button")
+                                    ) {
+                                        Text("Clear search")
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        val groupedResults = searchResults.groupBy { it.categoryGroup }
+                        groupedResults.entries.forEach { (groupLabel, entries) ->
+                            item(key = "search_group_$groupLabel") {
+                                PreferencesGroup(
+                                    title = groupLabel,
+                                    testTagName = "settings_search_group_$groupLabel"
+                                ) {
+                                    entries.forEachIndexed { idx, entry ->
+                                        if (idx > 0) {
+                                            PreferencesDivider()
+                                        }
+                                        PreferencesRow(
+                                            icon = entry.icon,
+                                            title = entry.title,
+                                            subtitle = entry.subtitle,
+                                            onClick = { onOpenDestination(entry.destination) },
+                                            testTagName = "settings_search_result_${entry.id}"
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // 1. UI & Appearance
+                    item(key = "group_ui_appearance") {
+                        PreferencesGroup(
+                            title = "UI & Appearance",
+                            testTagName = "settings_group_ui_appearance"
+                        ) {
+                            PreferencesRow(
+                                icon = Icons.Outlined.Palette,
+                                title = "Appearance",
+                                subtitle = "Themes, colors, interface customization and app icons",
+                                onClick = { onOpenDestination(SettingsDestination.APPEARANCE) },
+                                testTagName = "settings_row_appearance"
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(text = "UI Density", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            UiDensity.entries.forEach { density ->
-                                FilterChip(
-                                    selected = uiState.preferences.uiDensity == density,
-                                    onClick = { viewModel.setUiDensity(density) },
-                                    label = { Text(density.label) },
-                                    modifier = Modifier.testTag("density_chip_${density.name.lowercase()}")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Fluid Jelly Animations",
-                            subtitle = "Subtle spring motion on docks, menus, and buttons",
-                            checked = uiState.preferences.animationsEnabled,
-                            onCheckedChange = viewModel::setAnimationsEnabled,
-                            testTagName = "animations_enabled_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Reduce Motion",
-                            subtitle = "Minimize motion transitions throughout the interface",
-                            checked = uiState.preferences.reducedMotion,
-                            onCheckedChange = viewModel::setReducedMotion,
-                            testTagName = "reduced_motion_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = stringResource(R.string.settings_dock_haptics),
-                            subtitle = stringResource(R.string.settings_dock_haptics_desc),
-                            checked = uiState.preferences.dockSwipeHaptics,
-                            onCheckedChange = viewModel::setDockSwipeHaptics,
-                            testTagName = "dock_haptics_switch"
-                        )
                     }
-                }
 
-                // 2. PDF Reader Settings
-                item(key = "sec_pdf_reader") {
-                    SettingsCategoryCard(
-                        title = "2. PDF Reader Settings",
-                        icon = Icons.Outlined.PictureAsPdf,
-                        testTagName = "settings_category_pdf"
-                    ) {
-                        Text(text = "Scrolling", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // 2. Documents
+                    item(key = "group_documents") {
+                        PreferencesGroup(
+                            title = "Documents",
+                            testTagName = "settings_group_documents"
                         ) {
-                            PdfScrollOrientation.entries.forEach { orientation ->
-                                FilterChip(
-                                    selected = uiState.preferences.pdfScrollOrientation == orientation,
-                                    onClick = { viewModel.setPdfScrollOrientation(orientation) },
-                                    label = { Text(orientation.label) },
-                                    modifier = Modifier.testTag("pdf_setting_scroll_${orientation.name.lowercase()}")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(text = "Zoom & Fit", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            PdfDefaultFitMode.entries.forEach { fitMode ->
-                                FilterChip(
-                                    selected = uiState.preferences.pdfDefaultFitMode == fitMode,
-                                    onClick = { viewModel.setPdfDefaultFitMode(fitMode) },
-                                    label = { Text(fitMode.label) },
-                                    modifier = Modifier.testTag("pdf_setting_fit_${fitMode.name.lowercase()}")
-                                )
-                            }
-                            listOf(1.0f to "100%", 1.25f to "125%", 1.5f to "150%").forEach { (zoomVal, label) ->
-                                FilterChip(
-                                    selected = kotlin.math.abs(uiState.preferences.pdfDefaultZoom - zoomVal) < 0.05f,
-                                    onClick = { viewModel.setPdfDefaultZoom(zoomVal) },
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(text = "Page Spacing", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(4 to "Compact", 12 to "Standard", 20 to "Wide").forEach { (dpVal, label) ->
-                                FilterChip(
-                                    selected = uiState.preferences.pdfPageSpacingDp == dpVal,
-                                    onClick = { viewModel.setPdfPageSpacingDp(dpVal) },
-                                    label = { Text(label) },
-                                    modifier = Modifier.testTag("pdf_setting_spacing_$dpVal")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(text = "Reader Appearance", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            PdfPageBackground.entries.forEach { bg ->
-                                FilterChip(
-                                    selected = uiState.preferences.pdfPageBackground == bg,
-                                    onClick = { viewModel.setPdfPageBackground(bg) },
-                                    label = { Text(bg.label) },
-                                    modifier = Modifier.testTag("pdf_setting_bg_${bg.name.lowercase()}")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(text = "Default Highlight Color", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            HighlightColorOption.entries.forEach { option ->
-                                val selected = uiState.preferences.pdfDefaultHighlightColor.equals(option.key, ignoreCase = true)
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(option.swatchColor)
-                                        .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                            shape = CircleShape
-                                        )
-                                        .clickable { viewModel.setPdfDefaultHighlightColor(option.key) }
-                                        .testTag("pdf_setting_hl_${option.key.lowercase()}")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Default Night Mode",
-                            subtitle = "Invert PDF page colors automatically when opening documents",
-                            checked = uiState.preferences.pdfDefaultNightMode,
-                            onCheckedChange = viewModel::setPdfDefaultNightMode,
-                            testTagName = "pdf_setting_night_mode_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Smooth Page Navigation",
-                            subtitle = "Animate jumps between pages and search matches",
-                            checked = uiState.preferences.pdfSmoothPageTransitions,
-                            onCheckedChange = viewModel::setPdfSmoothPageTransitions,
-                            testTagName = "pdf_setting_smooth_transitions_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Annotation Note Pins",
-                            subtitle = "Show non-overlapping margin note pins on PDF pages",
-                            checked = uiState.preferences.pdfShowNoteMarkers,
-                            onCheckedChange = viewModel::setPdfShowNoteMarkers,
-                            testTagName = "pdf_setting_note_markers_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Reading Position Restoration",
-                            subtitle = "Reopen each PDF on the last page you were reading",
-                            checked = uiState.preferences.pdfRememberReadingPosition,
-                            onCheckedChange = viewModel::setPdfRememberReadingPosition,
-                            testTagName = "pdf_setting_remember_pos_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsClickableRow(
-                            icon = Icons.Outlined.RestartAlt,
-                            title = "Reset PDF Top Dock Shortcuts",
-                            subtitle = "${uiState.preferences.pdfTopDockPinnedActions.size} pinned actions · Restore default toolbar",
-                            onClick = viewModel::resetPdfTopDockDefaults,
-                            testTagName = "pdf_setting_reset_toolbar"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsClickableRow(
-                            icon = Icons.Outlined.Refresh,
-                            title = "Refresh PDF Library",
-                            subtitle = if (uiState.isRefreshingPdfs) "Scanning accessible PDFs…" else "Re-scan device MediaStore & verify PDFs",
-                            onClick = viewModel::refreshPdfLibrary,
-                            testTagName = "settings_refresh_pdfs"
-                        )
-                    }
-                }
-
-                // 3. OCR / Text Extractor Settings
-                item(key = "sec_ocr") {
-                    SettingsCategoryCard(
-                        title = "3. OCR / Text Extractor Settings",
-                        icon = Icons.Outlined.DocumentScanner,
-                        testTagName = "settings_category_ocr"
-                    ) {
-                        Text(text = "OCR Language Selection", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OcrLanguage.entries.forEach { lang ->
-                                FilterChip(
-                                    selected = uiState.preferences.defaultOcrLanguage == lang,
-                                    onClick = { viewModel.setDefaultOcrLanguage(lang) },
-                                    label = { Text(lang.displayName) },
-                                    modifier = Modifier.testTag("default_ocr_${lang.code}")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Interactive Image Text Detection",
-                            subtitle = "Automatically compute selectable word boxes when an image opens",
-                            checked = uiState.preferences.ocrAutoDetectWordBoxes,
-                            onCheckedChange = viewModel::setOcrAutoDetectWordBoxes,
-                            testTagName = "ocr_auto_detect_boxes_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Show Selectable Word Overlay",
-                            subtitle = "Display subtle guides over detected text regions on images",
-                            checked = uiState.preferences.ocrHighlightWordOverlay,
-                            onCheckedChange = viewModel::setOcrHighlightWordOverlay,
-                            testTagName = "ocr_highlight_overlay_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Contrast Enhancement by Default",
-                            subtitle = "Boost readability for low-light document photos",
-                            checked = uiState.preferences.ocrEnhanceContrastDefault,
-                            onCheckedChange = viewModel::setOcrEnhanceContrastDefault,
-                            testTagName = "ocr_enhance_contrast_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        val installedCount = uiState.models.values.count {
-                            it.status == ModelInstallStatus.INSTALLED
-                        }
-                        SettingsClickableRow(
-                            icon = Icons.Outlined.DownloadForOffline,
-                            title = stringResource(R.string.model_manager_title),
-                            subtitle = "$installedCount of ${uiState.models.size} installed · ${Formatters.formatBytes(uiState.totalModelStorageBytes)}",
-                            onClick = onOpenModelManager,
-                            trailingArrow = true,
-                            testTagName = "open_model_manager_row"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsClickableRow(
-                            icon = Icons.Outlined.CleaningServices,
-                            title = "Clear Temporary Cache",
-                            subtitle = "Remove cached PDF thumbnails & temporary camera captures",
-                            onClick = viewModel::clearTemporaryCache,
-                            testTagName = "settings_clear_cache"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsClickableRow(
-                            icon = Icons.Outlined.DeleteSweep,
-                            title = stringResource(R.string.ocr_clear_history),
-                            subtitle = "Permanently delete saved OCR text history",
-                            onClick = { showClearHistoryDialog = true },
-                            testTagName = "settings_clear_ocr_history"
-                        )
-                    }
-                }
-
-                // 4. Notes Settings
-                item(key = "sec_notes") {
-                    SettingsCategoryCard(
-                        title = "4. Notes Settings",
-                        icon = Icons.Outlined.EditNote,
-                        testTagName = "settings_category_notes"
-                    ) {
-                        Text(text = "Default Font Family", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        val fontOptions = listOf(
-                            "PLUS_JAKARTA" to "Plus Jakarta",
-                            "SERIF" to "Lora Serif",
-                            "MONO" to "JetBrains Mono",
-                            "SANS_SERIF" to "Sans Serif"
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            fontOptions.forEach { (key, label) ->
-                                FilterChip(
-                                    selected = uiState.preferences.notesDefaultFontFamily == key,
-                                    onClick = { viewModel.setNotesDefaultFontFamily(key) },
-                                    label = { Text(label) },
-                                    modifier = Modifier.testTag("notes_font_chip_${key.lowercase()}")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(text = "Default Font Size", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(14, 16, 18, 20).forEach { sp ->
-                                FilterChip(
-                                    selected = uiState.preferences.notesDefaultFontSizeSp == sp,
-                                    onClick = { viewModel.setNotesDefaultFontSizeSp(sp) },
-                                    label = { Text("${sp}sp") },
-                                    modifier = Modifier.testTag("notes_size_chip_$sp")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(text = "Default Text Color", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val noteTextColors = listOf(
-                            0L to null,
-                            0xFF2563EB to Color(0xFF2563EB),
-                            0xFF059669 to Color(0xFF059669),
-                            0xFFDC2626 to Color(0xFFDC2626),
-                            0xFFD97706 to Color(0xFFD97706),
-                            0xFF7C3AED to Color(0xFF7C3AED)
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            noteTextColors.forEach { (argb, swatch) ->
-                                val selected = uiState.preferences.notesDefaultTextColorArgb == argb
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(swatch ?: MaterialTheme.colorScheme.onSurface)
-                                        .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                            shape = CircleShape
-                                        )
-                                        .clickable { viewModel.setNotesDefaultTextColorArgb(argb) }
-                                        .testTag("notes_text_color_$argb")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(text = "Default Highlight Color", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val noteHighlightColors = listOf(
-                            "#FDE047" to Color(0xFFFDE047),
-                            "#86EFAC" to Color(0xFF86EFAC),
-                            "#93C5FD" to Color(0xFF93C5FD),
-                            "#F9A8D4" to Color(0xFFF9A8D4),
-                            "#FDBA74" to Color(0xFFFDBA74)
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            noteHighlightColors.forEach { (hex, color) ->
-                                val selected = uiState.preferences.notesDefaultHighlightHex.equals(hex, ignoreCase = true)
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .border(
-                                            width = if (selected) 2.5.dp else 1.dp,
-                                            color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
-                                            shape = CircleShape
-                                        )
-                                        .clickable { viewModel.setNotesDefaultHighlightHex(hex) }
-                                        .testTag("notes_hl_swatch_${hex.removePrefix("#").lowercase()}")
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(text = "Notes Sort Order", style = MaterialTheme.typography.titleSmall)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NotesSortOption.entries.forEach { opt ->
-                                FilterChip(
-                                    selected = uiState.preferences.notesSortOption == opt,
-                                    onClick = { viewModel.setNotesSortOption(opt) },
-                                    label = { Text(opt.label) }
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Auto-save Notes",
-                            subtitle = "Automatically persist note edits, formatting, and range notes",
-                            checked = uiState.preferences.notesAutoSave,
-                            onCheckedChange = viewModel::setNotesAutoSave,
-                            testTagName = "notes_autosave_switch"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsSwitchRow(
-                            title = "Spell Check & Autocorrect",
-                            subtitle = "Highlight spelling suggestions and autocorrect while typing notes",
-                            checked = uiState.preferences.notesEnableSpellCheck,
-                            onCheckedChange = viewModel::setNotesEnableSpellCheck,
-                            testTagName = "notes_spellcheck_switch"
-                        )
-                    }
-                }
-
-                // 5. Updates
-                item(key = "sec_updates") {
-                    SettingsCategoryCard(
-                        title = "5. Updates",
-                        icon = Icons.Outlined.SystemUpdate,
-                        testTagName = "settings_category_updates"
-                    ) {
-                        val updateState = uiState.appUpdateState
-                        Text(
-                            text = "Installed Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.testTag("settings_current_version")
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val lastChecked = uiState.preferences.lastUpdateCheckAtMillis
-                        Text(
-                            text = if (lastChecked > 0L) {
-                                "Last checked: ${Formatters.formatDateTime(lastChecked)}"
-                            } else {
-                                "Offline build · App update feed not configured"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        when (updateState) {
-                            is AppUpdateState.Checking -> {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    Text("Checking configured update source…", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                            is AppUpdateState.NotConfigured -> {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = updateState.detail,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-                            }
-                            is AppUpdateState.UpdateAvailable -> {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "Available: v${updateState.manifest.versionName}",
-                                            style = MaterialTheme.typography.titleSmall
-                                        )
-                                        if (updateState.manifest.releaseNotes.isNotBlank()) {
-                                            Text(
-                                                text = updateState.manifest.releaseNotes,
-                                                style = MaterialTheme.typography.bodySmall
-                                            )
-                                        }
-                                        Button(onClick = viewModel::downloadAppUpdate) {
-                                            Text("Download Update")
-                                        }
-                                    }
-                                }
-                            }
-                            is AppUpdateState.Downloading -> {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        text = "Downloading v${updateState.manifest.versionName} (${(updateState.progress * 100).toInt()}%)",
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                    LinearProgressIndicator(
-                                        progress = { updateState.progress },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            }
-                            is AppUpdateState.UpToDate -> {
-                                Text(
-                                    text = "Up to date (v${updateState.currentVersionName})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                            is AppUpdateState.Error -> {
-                                Text(
-                                    text = updateState.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                            else -> Unit
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = viewModel::checkForAppUpdates,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_check_app_update")
-                            ) {
-                                Text("Check App Updates")
-                            }
-                            OutlinedButton(
-                                onClick = viewModel::checkForModelUpdates,
-                                enabled = !uiState.isCheckingUpdates,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_check_model_updates")
-                            ) {
-                                Text(if (uiState.isCheckingUpdates) "Checking…" else "OCR Models")
-                            }
+                            PreferencesRow(
+                                icon = Icons.Outlined.PictureAsPdf,
+                                title = "PDF Settings",
+                                subtitle = "PDF viewer, reading and page preferences",
+                                onClick = { onOpenDestination(SettingsDestination.PDF) },
+                                testTagName = "settings_row_pdf"
+                            )
+                            PreferencesDivider()
+                            PreferencesRow(
+                                icon = Icons.Outlined.DocumentScanner,
+                                title = "OCR Settings",
+                                subtitle = "Text extraction preferences",
+                                onClick = { onOpenDestination(SettingsDestination.OCR) },
+                                testTagName = "settings_row_ocr"
+                            )
+                            PreferencesDivider()
+                            PreferencesRow(
+                                icon = Icons.Outlined.EditNote,
+                                title = "Notes Settings",
+                                subtitle = "Notes editor and saving preferences",
+                                onClick = { onOpenDestination(SettingsDestination.NOTES) },
+                                testTagName = "settings_row_notes"
+                            )
                         }
                     }
-                }
 
-                // 6. About
-                item(key = "sec_about") {
-                    SettingsCategoryCard(
-                        title = "6. About",
-                        icon = Icons.Outlined.Info,
-                        testTagName = "settings_category_about"
-                    ) {
-                        SettingsClickableRow(
-                            icon = Icons.Outlined.Person,
-                            title = stringResource(R.string.settings_created_by_title),
-                            subtitle = stringResource(R.string.settings_created_by_desc),
-                            onClick = onOpenAbout,
-                            testTagName = "settings_creator_credit"
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        SettingsClickableRow(
-                            icon = Icons.Outlined.Info,
-                            title = "About EdgeDoc & Licenses",
-                            subtitle = "App icon, v${BuildConfig.VERSION_NAME}, open-source licenses & privacy info",
-                            onClick = onOpenAbout,
-                            trailingArrow = true,
-                            testTagName = "settings_open_about_screen"
-                        )
+                    // 3. About & Developer
+                    item(key = "group_about_developer") {
+                        PreferencesGroup(
+                            title = "About & Developer",
+                            testTagName = "settings_group_about_developer"
+                        ) {
+                            PreferencesRow(
+                                icon = Icons.Outlined.Info,
+                                title = "About EdgeDoc",
+                                subtitle = "App version, information and credits",
+                                onClick = { onOpenDestination(SettingsDestination.ABOUT) },
+                                testTagName = "settings_row_about"
+                            )
+                            PreferencesDivider()
+                            PreferencesRow(
+                                icon = Icons.Outlined.Person,
+                                title = "Developer Profile",
+                                subtitle = "Profile, Instagram and GitHub",
+                                onClick = { onOpenDestination(SettingsDestination.DEVELOPER_PROFILE) },
+                                testTagName = "settings_row_developer"
+                            )
+                            PreferencesDivider()
+                            PreferencesRow(
+                                icon = Icons.Outlined.LocalCafe,
+                                title = "Buy Me a Coffee",
+                                subtitle = "Support EdgeDoc development",
+                                onClick = { onOpenDestination(SettingsDestination.BUY_ME_A_COFFEE) },
+                                testTagName = "settings_row_coffee"
+                            )
+                        }
                     }
                 }
             }
         }
-    }
-
-    if (showClearHistoryDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearHistoryDialog = false },
-            title = { Text("Clear OCR History?") },
-            text = { Text("All saved OCR extractions in history will be deleted.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.clearOcrHistory()
-                    showClearHistoryDialog = false
-                }) { Text(stringResource(R.string.action_delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearHistoryDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            }
-        )
     }
 }

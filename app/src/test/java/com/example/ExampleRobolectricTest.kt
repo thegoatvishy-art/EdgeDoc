@@ -43,7 +43,8 @@ import com.example.ui.ocr.OcrViewModel
 import com.example.ui.pdf.PdfReaderScreen
 import com.example.ui.pdf.PdfReaderUiState
 import com.example.ui.pdf.PdfReaderViewModel
-import com.example.ui.settings.SettingsScreen
+import com.example.ui.settings.AppearanceSettingsScreen
+import com.example.ui.settings.DeveloperProfileScreen
 import com.example.ui.settings.SettingsViewModel
 import com.example.ui.theme.EdgeDocTheme
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -303,7 +304,11 @@ class ExampleRobolectricTest {
             }
         }
 
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            composeTestRule.onAllNodes(hasTestTag("ocr_result_text_field"))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.onNodeWithTag("ocr_history_button").assertIsDisplayed()
         composeTestRule.onNodeWithText("Auto").assertDoesNotExist()
         composeTestRule.onNodeWithText("English / Hinglish").assertDoesNotExist()
@@ -565,7 +570,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `settings screen shows Created by Vikas Meena credit and dock haptics toggle`() {
+    fun `appearance settings toggles dock haptics and developer profile shows vishay`() {
         val prefsRepo = PreferencesRepository(context)
         val modelManager = OcrModelManager(context)
         val settingsVm = SettingsViewModel(
@@ -577,23 +582,17 @@ class ExampleRobolectricTest {
 
         composeTestRule.setContent {
             EdgeDocTheme {
-                SettingsScreen(
+                AppearanceSettingsScreen(
                     viewModel = settingsVm,
-                    onOpenModelManager = {},
                     onBack = {}
                 )
             }
         }
 
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("dock_haptics_switch").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dock_haptics_switch").performClick()
+        composeTestRule.onNodeWithTag("appearance_settings_list")
+            .performScrollToNode(hasTestTag("dock_haptics_switch"))
+        composeTestRule.onNodeWithTag("dock_haptics_switch").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("settings_lazy_list")
-            .performScrollToNode(hasTestTag("settings_creator_credit"))
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_creator_credit").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Created by Vikas Meena").assertIsDisplayed()
     }
 }

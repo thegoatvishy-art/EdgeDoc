@@ -56,7 +56,14 @@ import com.example.ui.scanner.ScannerViewModel
 import com.example.ui.search.SearchViewModel
 import com.example.ui.search.UnifiedSearchScreen
 import com.example.ui.settings.AboutScreen
+import com.example.ui.settings.AppearanceSettingsScreen
+import com.example.ui.settings.BuyMeACoffeeScreen
+import com.example.ui.settings.DeveloperProfileScreen
 import com.example.ui.settings.ModelManagerScreen
+import com.example.ui.settings.NotesSettingsScreen
+import com.example.ui.settings.OcrSettingsScreen
+import com.example.ui.settings.PdfSettingsScreen
+import com.example.ui.settings.SettingsDestination
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.settings.SettingsViewModel
 import com.example.ui.theme.EdgeDocMotion
@@ -77,8 +84,14 @@ import kotlin.math.roundToInt
 @Serializable data object ScannerCameraRoute
 @Serializable data object ScannerEditorRoute
 @Serializable data object SettingsRoute
+@Serializable data object AppearanceSettingsRoute
+@Serializable data object PdfSettingsRoute
+@Serializable data object OcrSettingsRoute
+@Serializable data object NotesSettingsRoute
 @Serializable data object ModelManagerRoute
 @Serializable data object AboutRoute
+@Serializable data object DeveloperProfileRoute
+@Serializable data object BuyMeACoffeeRoute
 
 @Composable
 fun EdgeDocRoot(container: AppContainer) {
@@ -329,6 +342,24 @@ fun EdgeDocRoot(container: AppContainer) {
             }
 
             composable<SettingsRoute> {
+                SettingsScreen(
+                    onOpenDestination = { dest ->
+                        val route: Any = when (dest) {
+                            SettingsDestination.APPEARANCE -> AppearanceSettingsRoute
+                            SettingsDestination.PDF -> PdfSettingsRoute
+                            SettingsDestination.OCR -> OcrSettingsRoute
+                            SettingsDestination.NOTES -> NotesSettingsRoute
+                            SettingsDestination.ABOUT -> AboutRoute
+                            SettingsDestination.DEVELOPER_PROFILE -> DeveloperProfileRoute
+                            SettingsDestination.BUY_ME_A_COFFEE -> BuyMeACoffeeRoute
+                        }
+                        navController.navigate(route)
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable<AppearanceSettingsRoute> {
                 val vm: SettingsViewModel = viewModel(
                     factory = SettingsViewModel.Factory(
                         container.preferencesRepository,
@@ -336,19 +367,86 @@ fun EdgeDocRoot(container: AppContainer) {
                         container.pdfRepository,
                         container.notesRepository,
                         container.scannerRepository,
-                        container.appUpdateManager
+                        container.appUpdateManager,
+                        container.appIconManager
                     )
                 )
-                SettingsScreen(
+                AppearanceSettingsScreen(
+                    viewModel = vm,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable<PdfSettingsRoute> {
+                val vm: SettingsViewModel = viewModel(
+                    factory = SettingsViewModel.Factory(
+                        container.preferencesRepository,
+                        container.ocrModelManager,
+                        container.pdfRepository,
+                        container.notesRepository,
+                        container.scannerRepository,
+                        container.appUpdateManager,
+                        container.appIconManager
+                    )
+                )
+                PdfSettingsScreen(
+                    viewModel = vm,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable<OcrSettingsRoute> {
+                val vm: SettingsViewModel = viewModel(
+                    factory = SettingsViewModel.Factory(
+                        container.preferencesRepository,
+                        container.ocrModelManager,
+                        container.pdfRepository,
+                        container.notesRepository,
+                        container.scannerRepository,
+                        container.appUpdateManager,
+                        container.appIconManager
+                    )
+                )
+                OcrSettingsScreen(
                     viewModel = vm,
                     onOpenModelManager = { navController.navigate(ModelManagerRoute) },
-                    onBack = { navController.popBackStack() },
-                    onOpenAbout = { navController.navigate(AboutRoute) }
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable<NotesSettingsRoute> {
+                val vm: SettingsViewModel = viewModel(
+                    factory = SettingsViewModel.Factory(
+                        container.preferencesRepository,
+                        container.ocrModelManager,
+                        container.pdfRepository,
+                        container.notesRepository,
+                        container.scannerRepository,
+                        container.appUpdateManager,
+                        container.appIconManager
+                    )
+                )
+                NotesSettingsScreen(
+                    viewModel = vm,
+                    onBack = { navController.popBackStack() }
                 )
             }
 
             composable<AboutRoute> {
                 AboutScreen(
+                    selectedAppIcon = prefs.appIconVariant,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable<DeveloperProfileRoute> {
+                DeveloperProfileScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable<BuyMeACoffeeRoute> {
+                BuyMeACoffeeScreen(
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -361,7 +459,8 @@ fun EdgeDocRoot(container: AppContainer) {
                         container.pdfRepository,
                         container.notesRepository,
                         container.scannerRepository,
-                        container.appUpdateManager
+                        container.appUpdateManager,
+                        container.appIconManager
                     )
                 )
                 ModelManagerScreen(

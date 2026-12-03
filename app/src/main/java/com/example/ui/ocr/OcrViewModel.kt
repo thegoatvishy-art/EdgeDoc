@@ -103,6 +103,7 @@ class OcrViewModel(
     private var ocrJob: Job? = null
     private var translateJob: Job? = null
     private var lastAutoSavedSignature: String? = null
+    private var longPressAnchorIndex: Int? = null
 
     val uiState: StateFlow<OcrUiState> = combine(
         localState,
@@ -291,12 +292,40 @@ class OcrViewModel(
         }
     }
 
+    fun tapWordAt(normX: Float, normY: Float) {
+        val words = localState.value.normalizedWords
+        if (words.isEmpty()) return
+        val hitIdx = OcrSelectionGeometry.findWordIndexAtTap(words, normX, normY)
+        if (hitIdx == null) {
+            longPressAnchorIndex = null
+            if (localState.value.activeSelection != null) {
+                localState.value = localState.value.copy(activeSelection = null)
+            }
+            return
+        }
+        longPressAnchorIndex = hitIdx
+        val sel = OcrSelectionGeometry.buildSelection(words, hitIdx, hitIdx) ?: return
+        localState.value = localState.value.copy(activeSelection = sel)
+    }
+
     fun startWordSelectionAt(normX: Float, normY: Float) {
         val words = localState.value.normalizedWords
         if (words.isEmpty()) return
-        val hitIdx = OcrSelectionGeometry.findNearestWordIndex(words, normX, normY) ?: return
+        val hitIdx = OcrSelectionGeometry.findWordIndexAtTap(words, normX, normY)
+            ?: OcrSelectionGeometry.findNearestWordIndex(words, normX, normY, maxRadius = 0.12f)
+            ?: return
+        longPressAnchorIndex = hitIdx
         val sel = OcrSelectionGeometry.buildSelection(words, hitIdx, hitIdx) ?: return
         localState.value = localState.value.copy(activeSelection = sel)
+    }
+
+    fun dragSelectionTo(normX: Float, normY: Float) {
+        val words = localState.value.normalizedWords
+        if (words.isEmpty()) return
+        val anchor = longPressAnchorIndex ?: localState.value.activeSelection?.startIndex ?: return
+        val hoverIdx = OcrSelectionGeometry.findNearestWordIndex(words, normX, normY, maxRadius = 0.28f) ?: return
+        val updated = OcrSelectionGeometry.buildSelection(words, anchor, hoverIdx) ?: return
+        localState.value = localState.value.copy(activeSelection = updated)
     }
 
     fun updateSelectionStartHandle(normX: Float, normY: Float) {
@@ -318,11 +347,13 @@ class OcrViewModel(
     fun selectAllDetectedWords() {
         val words = localState.value.normalizedWords
         if (words.isEmpty()) return
+        longPressAnchorIndex = 0
         val sel = OcrSelectionGeometry.buildSelection(words, 0, words.lastIndex) ?: return
         localState.value = localState.value.copy(activeSelection = sel)
     }
 
     fun clearImageSelection() {
+        longPressAnchorIndex = null
         localState.value = localState.value.copy(activeSelection = null)
     }
 

@@ -9,6 +9,8 @@ import com.example.data.ocr.OcrModelSpec
 import com.example.data.ocr.OcrModelState
 import com.example.data.pdf.PdfRepository
 import com.example.data.preferences.AccentPalette
+import com.example.data.preferences.AppIconManager
+import com.example.data.preferences.AppIconVariant
 import com.example.data.preferences.NotesSortOption
 import com.example.data.preferences.OcrLanguage
 import com.example.data.preferences.PdfDefaultFitMode
@@ -45,7 +47,8 @@ class SettingsViewModel(
     private val pdfRepository: PdfRepository,
     private val notesRepository: NotesRepository,
     private val scannerRepository: ScannerRepository? = null,
-    private val appUpdateManager: AppUpdateManager? = null
+    private val appUpdateManager: AppUpdateManager? = null,
+    private val appIconManager: AppIconManager? = null
 ) : ViewModel() {
 
     private val isCheckingUpdates = MutableStateFlow(false)
@@ -97,6 +100,10 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setAccentPalette(palette) }
     }
 
+    fun setCustomAccentColor(argb: Long) {
+        viewModelScope.launch { preferencesRepository.setCustomAccentColor(argb) }
+    }
+
     fun setUiDensity(density: UiDensity) {
         viewModelScope.launch { preferencesRepository.setUiDensity(density) }
     }
@@ -111,6 +118,18 @@ class SettingsViewModel(
 
     fun setDockSwipeHaptics(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setDockSwipeHaptics(enabled) }
+    }
+
+    fun setAppIconVariant(variant: AppIconVariant) {
+        viewModelScope.launch {
+            preferencesRepository.setAppIconVariant(variant)
+            val applied = appIconManager?.applyIconVariant(variant) ?: true
+            statusMessage.value = if (applied) {
+                "Launcher icon updated to ${variant.title}."
+            } else {
+                "Saved ${variant.title} icon selection."
+            }
+        }
     }
 
     // --- 2. PDF Reader Settings ---
@@ -311,7 +330,8 @@ class SettingsViewModel(
         private val pdfRepository: PdfRepository,
         private val notesRepository: NotesRepository,
         private val scannerRepository: ScannerRepository? = null,
-        private val appUpdateManager: AppUpdateManager? = null
+        private val appUpdateManager: AppUpdateManager? = null,
+        private val appIconManager: AppIconManager? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -321,7 +341,8 @@ class SettingsViewModel(
                 pdfRepository,
                 notesRepository,
                 scannerRepository,
-                appUpdateManager
+                appUpdateManager,
+                appIconManager
             ) as T
         }
     }

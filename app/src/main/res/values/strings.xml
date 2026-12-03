@@ -85,6 +85,7 @@
 
     <!-- Settings & Model Manager -->
     <string name="settings_title">Settings</string>
+    <string name="preferences_title">Preferences</string>
     <string name="model_manager_title">OCR Model Manager</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
@@ -93,8 +94,8 @@
     <string name="settings_dynamic_color_desc">Adapt colors from your wallpaper (Android 12+)</string>
     <string name="settings_dock_haptics">Dock Swipe Haptics</string>
     <string name="settings_dock_haptics_desc">Tactile feedback when holding or swiping across dock tabs</string>
-    <string name="settings_created_by_title">Created by Vikas Meena</string>
-    <string name="settings_created_by_desc">Designed and built for offline productivity</string>
+    <string name="settings_created_by_title">Developer: vishay</string>
+    <string name="settings_created_by_desc">Designed and built for offline document productivity</string>
     <string name="model_delete_confirm_title">Delete OCR Model?</string>
     <string name="model_delete_confirm_message">Removing this model frees storage. Offline OCR for this script will be unavailable until downloaded again.</string>
 
