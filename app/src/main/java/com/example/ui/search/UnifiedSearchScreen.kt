@@ -2,6 +2,7 @@ package com.example.ui.search
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import com.example.ui.components.EdgeDocEmptyState
 import com.example.ui.components.EdgeDocSearchBar
 import com.example.ui.components.EdgeDocTopBar
 import com.example.ui.components.PdfPasswordDialog
+import com.example.ui.theme.jellyPressScale
 import com.example.util.Formatters
 
 @Composable
@@ -249,11 +251,17 @@ private fun SearchResultRow(
     isLocked: Boolean = false,
     onClick: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .jellyPressScale(interactionSource)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .testTag("search_result_row"),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,

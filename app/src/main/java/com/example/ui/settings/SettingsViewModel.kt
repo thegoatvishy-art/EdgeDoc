@@ -219,6 +219,10 @@ class SettingsViewModel(
         viewModelScope.launch { preferencesRepository.setNotesAutoSave(enabled) }
     }
 
+    fun setNotesEnableSpellCheck(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setNotesEnableSpellCheck(enabled) }
+    }
+
     // --- 5. Updates ---
     fun checkForAppUpdates() {
         val mgr = appUpdateManager

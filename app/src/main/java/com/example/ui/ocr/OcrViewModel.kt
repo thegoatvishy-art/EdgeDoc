@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class OcrTranslationUiState(
     val isOpen: Boolean = false,
     val sourceText: String = "",
-    val sourceLanguage: TranslationLanguage = TranslationLanguage.AUTO,
+    val sourceLanguage: TranslationLanguage = TranslationLanguage.ENGLISH,
     val targetLanguage: TranslationLanguage = TranslationLanguage.HINDI,
     val isTranslating: Boolean = false,
     val outcome: TranslationOutcome? = null

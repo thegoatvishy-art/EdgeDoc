@@ -525,7 +525,8 @@ fun PdfCustomizeToolbarSheet(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 380.dp),
+                    .heightIn(max = 380.dp)
+                    .testTag("pdf_customize_toolbar_list"),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (pinnedActions.isNotEmpty()) {

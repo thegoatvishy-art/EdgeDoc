@@ -337,7 +337,7 @@ fun OcrHomeScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (isDownloading && modelState != null) {
+                            if (isDownloading) {
                                 Spacer(modifier = Modifier.height(8.dp))
                                 LinearProgressIndicator(
                                     progress = { modelState.downloadProgress },

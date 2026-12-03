@@ -202,6 +202,9 @@ class NoteEditorViewModel(
                         it.copy(
                             fontFamilyKey = defaultFontFamily,
                             fontSizeSp = defaultFontSize,
+                            activeTypingStyle = ActiveTypingStyle(
+                                colorArgb = prefs?.notesDefaultTextColorArgb?.takeIf { c -> c != 0L }
+                            ),
                             autoSaveEnabled = autoSave,
                             spellCheckEnabled = spellCheck,
                             isLoaded = true
@@ -213,6 +216,9 @@ class NoteEditorViewModel(
                     it.copy(
                         fontFamilyKey = defaultFontFamily,
                         fontSizeSp = defaultFontSize,
+                        activeTypingStyle = ActiveTypingStyle(
+                            colorArgb = prefs?.notesDefaultTextColorArgb?.takeIf { c -> c != 0L }
+                        ),
                         autoSaveEnabled = autoSave,
                         spellCheckEnabled = spellCheck,
                         isLoaded = true

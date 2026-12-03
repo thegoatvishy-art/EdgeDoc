@@ -550,6 +550,36 @@ fun SettingsScreen(
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
+                        Text(text = "Default Text Color", style = MaterialTheme.typography.titleSmall)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val noteTextColors = listOf(
+                            0L to null,
+                            0xFF2563EB to Color(0xFF2563EB),
+                            0xFF059669 to Color(0xFF059669),
+                            0xFFDC2626 to Color(0xFFDC2626),
+                            0xFFD97706 to Color(0xFFD97706),
+                            0xFF7C3AED to Color(0xFF7C3AED)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            noteTextColors.forEach { (argb, swatch) ->
+                                val selected = uiState.preferences.notesDefaultTextColorArgb == argb
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(swatch ?: MaterialTheme.colorScheme.onSurface)
+                                        .border(
+                                            width = if (selected) 2.5.dp else 1.dp,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                            shape = CircleShape
+                                        )
+                                        .clickable { viewModel.setNotesDefaultTextColorArgb(argb) }
+                                        .testTag("notes_text_color_$argb")
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(text = "Default Highlight Color", style = MaterialTheme.typography.titleSmall)
                         Spacer(modifier = Modifier.height(8.dp))
                         val noteHighlightColors = listOf(
@@ -599,6 +629,14 @@ fun SettingsScreen(
                             checked = uiState.preferences.notesAutoSave,
                             onCheckedChange = viewModel::setNotesAutoSave,
                             testTagName = "notes_autosave_switch"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        SettingsSwitchRow(
+                            title = "Spell Check & Autocorrect",
+                            subtitle = "Highlight spelling suggestions and autocorrect while typing notes",
+                            checked = uiState.preferences.notesEnableSpellCheck,
+                            onCheckedChange = viewModel::setNotesEnableSpellCheck,
+                            testTagName = "notes_spellcheck_switch"
                         )
                     }
                 }

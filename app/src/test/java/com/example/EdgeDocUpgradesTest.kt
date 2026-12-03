@@ -13,7 +13,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextRange
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -26,13 +30,13 @@ import com.example.data.ocr.OcrModelManager
 import com.example.data.ocr.OcrWordBox
 import com.example.data.pdf.NormRect
 import com.example.data.pdf.PdfAnnotationsRepository
-import com.example.data.pdf.PdfFitMode
 import com.example.data.pdf.PdfPageCache
 import com.example.data.pdf.PdfRepository
 import com.example.data.pdf.PdfSelectableWord
 import com.example.data.preferences.AccentPalette
 import com.example.data.preferences.PdfTopDockAction
 import com.example.data.preferences.PreferencesRepository
+import com.example.data.preferences.ThemeMode
 import com.example.data.update.AppUpdateManager
 import com.example.data.update.AppUpdateState
 import com.example.ui.notes.ActiveTypingStyle
@@ -47,6 +51,7 @@ import com.example.ui.ocr.OcrImageSelectionToolbar
 import com.example.ui.ocr.OcrSelectionGeometry
 import com.example.ui.ocr.OcrViewModel
 import com.example.ui.pdf.PdfCustomizeToolbarSheet
+import com.example.ui.pdf.PdfFitMode
 import com.example.ui.pdf.PdfMarginNotePlacer
 import com.example.ui.pdf.PdfNoteAnchoredPreviewCard
 import com.example.ui.pdf.PdfReaderTopDock
@@ -58,7 +63,10 @@ import com.example.ui.settings.SettingsViewModel
 import com.example.ui.theme.EdgeDocTheme
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -101,8 +109,8 @@ class EdgeDocUpgradesTest {
         annotationsRepo = PdfAnnotationsRepository(
             context = context,
             highlightDao = db.pdfHighlightDao(),
-            pdfNoteDao = db.pdfNoteDao(),
-            signatureDao = db.pdfSignatureDao(),
+            noteDao = db.pdfNoteDao(),
+            savedSignatureDao = db.savedSignatureDao(),
             placedSignatureDao = db.pdfPlacedSignatureDao()
         )
     }
@@ -117,7 +125,7 @@ class EdgeDocUpgradesTest {
     @Test
     fun `settings screen shows all 6 categories and about screen shows developer credit and licenses`() {
         val modelManager = OcrModelManager(context)
-        val updateManager = AppUpdateManager(context)
+        val updateManager = AppUpdateManager(context.cacheDir)
         val vm = SettingsViewModel(
             preferencesRepository = prefsRepo,
             ocrModelManager = modelManager,
@@ -141,20 +149,23 @@ class EdgeDocUpgradesTest {
         composeTestRule.waitForIdle()
         val list = composeTestRule.onNodeWithTag("settings_lazy_list")
         val headers = listOf(
-            "Appearance",
-            "PDF Reader Settings",
-            "OCR / Text Extractor Settings",
-            "Notes Settings",
-            "Updates",
-            "About"
+            "1. Appearance",
+            "2. PDF Reader Settings",
+            "3. OCR / Text Extractor Settings",
+            "4. Notes Settings",
+            "5. Updates",
+            "6. About"
         )
         headers.forEach { header ->
             list.performScrollToNode(hasText(header))
             composeTestRule.onNodeWithText(header).assertIsDisplayed()
         }
 
-        list.performScrollToNode(hasTestTag("settings_about_entry"))
-        composeTestRule.onNodeWithTag("settings_about_entry").performClick()
+        list.performScrollToIndex(3)
+        composeTestRule.onNodeWithTag("notes_spellcheck_switch").performScrollTo().assertIsDisplayed()
+
+        list.performScrollToIndex(5)
+        composeTestRule.onNodeWithTag("settings_open_about_screen").performScrollTo().performClick()
         assertTrue(aboutClicked)
     }
 
@@ -176,8 +187,8 @@ class EdgeDocUpgradesTest {
 
     @Test
     fun `app update manager reports NotConfigured when no server manifest url is provided`() = runTest {
-        val manager = AppUpdateManager(context, configuredManifestUrl = "")
-        val result = manager.checkForUpdates()
+        val manager = AppUpdateManager(context.cacheDir, configuredManifestUrl = "")
+        val result = manager.checkForAppUpdate()
         assertTrue(result is AppUpdateState.NotConfigured)
     }
 
@@ -189,6 +200,8 @@ class EdgeDocUpgradesTest {
             uri = "file:///sample.pdf",
             title = "Very Long Technical Document Title For Truncation Verification.pdf",
             pageCount = 5,
+            currentPage = 0,
+            initialScrollPage = 0,
             pinnedTopActions = listOf(
                 PdfTopDockAction.ZOOM_OUT.id,
                 PdfTopDockAction.ZOOM_IN.id,
@@ -197,7 +210,7 @@ class EdgeDocUpgradesTest {
         )
         var customizeOpened = false
         composeTestRule.setContent {
-            EdgeDocTheme(darkTheme = true, accentPalette = AccentPalette.TEAL) {
+            EdgeDocTheme(themeMode = ThemeMode.DARK, accentPalette = AccentPalette.TEAL) {
                 PdfReaderTopDock(
                     state = readyState,
                     liveScale = 1.5f,
@@ -219,7 +232,8 @@ class EdgeDocUpgradesTest {
         composeTestRule.onNodeWithTag("pdf_more_tools_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("pdf_three_dot_menu").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("pdf_menu_customize_toolbar").performClick()
+        composeTestRule.onNodeWithTag("pdf_menu_customize_toolbar").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
         assertTrue(customizeOpened)
     }
 
@@ -297,6 +311,8 @@ class EdgeDocUpgradesTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("pdf_customize_toolbar_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pdf_customize_toolbar_list")
+            .performScrollToNode(hasTestTag("pdf_toolbar_pin_night_mode"))
         composeTestRule.onNodeWithTag("pdf_toolbar_pin_night_mode").performClick()
         assertEquals(PdfTopDockAction.NIGHT_MODE, toggled)
         composeTestRule.onNodeWithTag("pdf_toolbar_restore_defaults").performClick()
@@ -325,11 +341,15 @@ class EdgeDocUpgradesTest {
         assertEquals(2, expanded.mergedRects.size)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `ocr viewmodel and floating selection toolbar support word selection handles select all and actions`() {
+    fun `ocr viewmodel and floating selection toolbar support word selection handles select all and actions`() = runTest {
         val modelManager = OcrModelManager(context)
         val ocrEngine = OcrEngine(context, modelManager)
         val ocrVm = OcrViewModel(ocrEngine, modelManager, notesRepo, prefsRepo)
+        val collectJob = backgroundScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            ocrVm.uiState.collect {}
+        }
 
         val bmp = Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)
         ocrVm.setInteractiveWordBoxesForTest(
@@ -344,16 +364,29 @@ class EdgeDocUpgradesTest {
         )
 
         ocrVm.startWordSelectionAt(0.15f, 0.20f)
-        assertEquals("EdgeDoc", ocrVm.uiState.value.activeSelection?.selectedText)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            ocrVm.uiState.value.activeSelection?.selectedText == "EdgeDoc"
+        }
 
         ocrVm.updateSelectionEndHandle(0.65f, 0.20f)
-        assertEquals("EdgeDoc Utility", ocrVm.uiState.value.activeSelection?.selectedText)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            ocrVm.uiState.value.activeSelection?.selectedText == "EdgeDoc Utility"
+        }
 
         ocrVm.clearImageSelection()
-        assertNull(ocrVm.uiState.value.activeSelection)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            ocrVm.uiState.value.activeSelection == null
+        }
 
         ocrVm.selectAllDetectedWords()
-        assertEquals("EdgeDoc Utility", ocrVm.uiState.value.activeSelection?.selectedText)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            ShadowLooper.idleMainLooper()
+            ocrVm.uiState.value.activeSelection?.selectedText == "EdgeDoc Utility"
+        }
+        collectJob.cancel()
 
         val actions = mutableListOf<String>()
         composeTestRule.setContent {
@@ -532,9 +565,9 @@ class EdgeDocUpgradesTest {
         composeTestRule.onNodeWithTag("note_bold_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("note_italic_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("note_underline_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("note_bullet_list_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("note_numbered_list_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("note_extra_notes_chip").performClick()
+        composeTestRule.onNodeWithTag("note_bullet_list_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("note_numbered_list_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("note_extra_notes_chip").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("note_extra_notes_sheet").assertIsDisplayed()
         composeTestRule.onNodeWithText("Side note").assertIsDisplayed()
@@ -545,8 +578,8 @@ class EdgeDocUpgradesTest {
     @Test
     fun `pdf margin note placer positions pins outside text body without overlap and preview card works`() {
         val textWords = listOf(
-            PdfSelectableWord("Paragraph", NormRect(0.14f, 0.20f, 0.45f, 0.24f), 0f),
-            PdfSelectableWord("text", NormRect(0.47f, 0.20f, 0.86f, 0.24f), 0f)
+            PdfSelectableWord(index = 0, text = "Paragraph", lineIndex = 0, rect = NormRect(0.14f, 0.20f, 0.45f, 0.24f)),
+            PdfSelectableWord(index = 1, text = "text", lineIndex = 0, rect = NormRect(0.47f, 0.20f, 0.86f, 0.24f))
         )
         val notes = listOf(
             PdfNoteEntity(
@@ -653,10 +686,12 @@ class EdgeDocUpgradesTest {
             CREATE TABLE IF NOT EXISTS `pdf_highlights` (
                 `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `documentUri` TEXT NOT NULL,
                 `pageIndex` INTEGER NOT NULL, `selectedText` TEXT NOT NULL,
-                `colorKey` TEXT NOT NULL, `rectsJson` TEXT NOT NULL, `createdAt` INTEGER NOT NULL
+                `colorKey` TEXT NOT NULL, `rectsJson` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL
             )
             """.trimIndent()
         )
+        v4Db.execSQL("CREATE INDEX IF NOT EXISTS `index_pdf_highlights_documentUri` ON `pdf_highlights` (`documentUri`)")
         v4Db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `pdf_notes` (
@@ -667,9 +702,10 @@ class EdgeDocUpgradesTest {
             )
             """.trimIndent()
         )
+        v4Db.execSQL("CREATE INDEX IF NOT EXISTS `index_pdf_notes_documentUri` ON `pdf_notes` (`documentUri`)")
         v4Db.execSQL(
             """
-            CREATE TABLE IF NOT EXISTS `pdf_signatures` (
+            CREATE TABLE IF NOT EXISTS `saved_signatures` (
                 `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `label` TEXT NOT NULL,
                 `strokesJson` TEXT NOT NULL, `strokeColorArgb` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL
             )
@@ -681,25 +717,29 @@ class EdgeDocUpgradesTest {
                 `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `documentUri` TEXT NOT NULL,
                 `pageIndex` INTEGER NOT NULL, `signatureId` INTEGER, `strokesJson` TEXT NOT NULL,
                 `strokeColorArgb` INTEGER NOT NULL, `normX` REAL NOT NULL, `normY` REAL NOT NULL,
-                `normWidth` REAL NOT NULL, `normHeight` REAL NOT NULL, `createdAt` INTEGER NOT NULL
+                `normWidth` REAL NOT NULL, `normHeight` REAL NOT NULL,
+                `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL
             )
             """.trimIndent()
         )
+        v4Db.execSQL("CREATE INDEX IF NOT EXISTS `index_pdf_placed_signatures_documentUri` ON `pdf_placed_signatures` (`documentUri`)")
         v4Db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `online_pdf_cache` (
-                `sourceUrl` TEXT NOT NULL PRIMARY KEY, `localUri` TEXT NOT NULL,
+                `url` TEXT NOT NULL PRIMARY KEY, `localFileUri` TEXT NOT NULL,
                 `displayName` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL,
-                `lastAccessedAt` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL
+                `etag` TEXT, `lastModifiedHeader` TEXT,
+                `downloadedAt` INTEGER NOT NULL, `lastAccessedAt` INTEGER NOT NULL
             )
             """.trimIndent()
         )
         v4Db.execSQL(
             """
             CREATE TABLE IF NOT EXISTS `scanned_documents` (
-                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `displayName` TEXT NOT NULL,
-                `pdfUri` TEXT NOT NULL, `thumbnailPath` TEXT, `pageCount` INTEGER NOT NULL,
-                `sizeBytes` INTEGER NOT NULL, `qualityPreset` TEXT NOT NULL,
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `pdfUri` TEXT NOT NULL,
+                `displayName` TEXT NOT NULL, `pageCount` INTEGER NOT NULL,
+                `sizeBytes` INTEGER NOT NULL, `hasOcrTextLayer` INTEGER NOT NULL DEFAULT 0,
+                `ocrTextSummary` TEXT NOT NULL DEFAULT '', `thumbnailPath` TEXT,
                 `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL
             )
             """.trimIndent()
@@ -715,7 +755,7 @@ class EdgeDocUpgradesTest {
             .allowMainThreadQueries()
             .build()
 
-        val migratedNote = upgraded.noteDao().getNote(10L)
+        val migratedNote = upgraded.noteDao().getById(10L)
         assertNotNull(migratedNote)
         assertEquals("Legacy Note", migratedNote?.title)
         assertEquals("Preserved body", migratedNote?.content)
