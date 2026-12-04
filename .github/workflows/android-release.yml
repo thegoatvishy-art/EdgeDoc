@@ -88,7 +88,7 @@ jobs:
 
       - name: Build signed production APK
         env:
-          KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
+          KEYSTORE_PATH: ${{ runner.temp }}/edgedoc-production-release.jks
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
@@ -104,7 +104,12 @@ jobs:
           "$BUILD_TOOLS/aapt" dump badging "$APK_PATH" | grep -F "package: name='com.aistudio.edgedoc.vkmxqz'"
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK_PATH"
           "$BUILD_TOOLS/apksigner" verify --print-certs "$APK_PATH" > "$RUNNER_TEMP/apk-certificate.txt"
-          grep -Fq "26:60:1e:f1:43:ee:1b:c3:90:fa:f6:11:0b:a0:44:1f:5c:e1:92:19:dc:fe:bf:aa:1a:cd:30:02:d6:ad:b7:31" "$RUNNER_TEMP/apk-certificate.txt"
+          APK_FINGERPRINT=$(sed -n 's/.*SHA-256 digest: //p' "$RUNNER_TEMP/apk-certificate.txt" | head -1 | tr -d ":" | tr "[:upper:]" "[:lower:]")
+          EXPECTED_APK_FINGERPRINT="26601ef143ee1bc390faf6110ba0441f5ce19219dcfebfaa1acd3002d6adb731"
+          if [ "$APK_FINGERPRINT" != "$EXPECTED_APK_FINGERPRINT" ]; then
+            echo "::error::The APK was signed with an unexpected certificate."
+            exit 1
+          fi
           VERSION_NAME=$(grep -oE 'versionName[[:space:]]*=[[:space:]]*"[^"]+"' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)"/\1/')
           VERSION_CODE=$(grep -oE 'versionCode[[:space:]]*=[[:space:]]*[0-9]+' app/build.gradle.kts | head -1 | grep -oE '[0-9]+')
           if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
