@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,8 +25,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.preferences.AppIconVariant
+import com.example.data.update.AppUpdateState
+import com.example.data.update.InstalledVersionInfo
 
 private data class OpenSourceLicenseEntry(
     val libraryName: String,
@@ -77,8 +82,13 @@ private val EdgeDocLicenses = listOf(
 @Composable
 fun AboutScreen(
     selectedAppIcon: AppIconVariant = AppIconVariant.DEFAULT,
+    appUpdateState: AppUpdateState = AppUpdateState.Idle(),
+    onCheckForUpdates: (() -> Unit)? = null,
+    onReviewUpdate: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val installedVersion = remember(context) { InstalledVersionInfo.read(context) }
     Scaffold(
         topBar = {
             PreferencesTopBar(
@@ -132,7 +142,7 @@ fun AboutScreen(
                                 color = MaterialTheme.colorScheme.primaryContainer
                             ) {
                                 Text(
-                                    text = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                                    text = "Version ${installedVersion.versionName} (${installedVersion.versionCode})",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier
@@ -145,6 +155,46 @@ fun AboutScreen(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                if (onCheckForUpdates != null) {
+                    item(key = "about_updates") {
+                        val updateSubtitle = when (appUpdateState) {
+                            is AppUpdateState.Checking -> "Checking GitHub Releases…"
+                            is AppUpdateState.UpdateAvailable ->
+                                "Update v${appUpdateState.manifest.versionName} available · Tap to review"
+                            is AppUpdateState.Downloading ->
+                                "Downloading v${appUpdateState.manifest.versionName} (${(appUpdateState.progress * 100).toInt()}%)"
+                            is AppUpdateState.ReadyToInstall ->
+                                "v${appUpdateState.manifest.versionName} ready · Tap to install"
+                            is AppUpdateState.UpToDate ->
+                                "EdgeDoc v${installedVersion.versionName} is up to date · Tap to recheck"
+                            is AppUpdateState.Error -> appUpdateState.message
+                            is AppUpdateState.NotConfigured -> appUpdateState.detail
+                            is AppUpdateState.Idle -> "Check GitHub Releases for new EdgeDoc updates"
+                        }
+                        PreferencesGroup(
+                            title = "Updates",
+                            testTagName = "about_updates_group"
+                        ) {
+                            PreferencesRow(
+                                icon = Icons.Outlined.SystemUpdate,
+                                title = "Check for Updates",
+                                subtitle = updateSubtitle,
+                                onClick = {
+                                    when (appUpdateState) {
+                                        is AppUpdateState.UpdateAvailable,
+                                        is AppUpdateState.Downloading,
+                                        is AppUpdateState.ReadyToInstall -> {
+                                            (onReviewUpdate ?: onCheckForUpdates).invoke()
+                                        }
+                                        else -> onCheckForUpdates()
+                                    }
+                                },
+                                testTagName = "about_check_updates_row"
                             )
                         }
                     }

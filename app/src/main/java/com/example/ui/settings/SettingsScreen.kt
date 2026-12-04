@@ -118,6 +118,15 @@ private val SettingsSearchIndex: List<SettingsSearchEntry> = listOf(
         keywords = listOf("about", "edgedoc", "version", "credits", "licenses", "privacy")
     ),
     SettingsSearchEntry(
+        id = "about_updates",
+        destination = SettingsDestination.ABOUT,
+        categoryGroup = "About & Developer · Updates",
+        title = "Check for Updates",
+        subtitle = "Check GitHub Releases for new EdgeDoc versions",
+        icon = Icons.Outlined.Info,
+        keywords = listOf("update", "updates", "github", "release", "apk", "download", "version")
+    ),
+    SettingsSearchEntry(
         id = "cat_developer",
         destination = SettingsDestination.DEVELOPER_PROFILE,
         categoryGroup = "About & Developer",

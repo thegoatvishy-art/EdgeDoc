@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -252,11 +253,17 @@ class SettingsViewModel(
                 statusMessage.value = "No external update feed configured in this offline build."
                 return@launch
             }
-            val result = mgr.checkForAppUpdate()
+            val prefs = preferencesRepository.userPreferences.first()
+            val result = mgr.checkForAppUpdate(
+                manual = true,
+                skippedVersionCode = prefs.skippedUpdateVersionCode,
+                skippedReleaseKey = prefs.skippedUpdateReleaseKey
+            )
             statusMessage.value = when (result) {
                 is AppUpdateState.NotConfigured -> result.detail
                 is AppUpdateState.UpToDate -> "EdgeDoc v${result.currentVersionName} is up to date."
-                is AppUpdateState.UpdateAvailable -> "Update ${result.manifest.versionName} is available."
+                is AppUpdateState.UpdateAvailable -> "Update v${result.manifest.versionName} is available."
+                is AppUpdateState.ReadyToInstall -> "EdgeDoc v${result.manifest.versionName} is ready to install."
                 is AppUpdateState.Error -> result.message
                 else -> null
             }
@@ -266,9 +273,7 @@ class SettingsViewModel(
     fun downloadAppUpdate() {
         val mgr = appUpdateManager ?: return
         val available = (uiState.value.appUpdateState as? AppUpdateState.UpdateAvailable) ?: return
-        viewModelScope.launch {
-            mgr.downloadAvailableUpdate(available.manifest)
-        }
+        mgr.startBackgroundDownload(available.manifest)
     }
 
     fun checkForModelUpdates() {

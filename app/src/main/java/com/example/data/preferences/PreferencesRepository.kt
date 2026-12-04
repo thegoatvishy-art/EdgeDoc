@@ -152,6 +152,8 @@ data class UserPreferences(
     val pdfTextModeFontSizeSp: Int = 17,
     val pdfTopDockPinnedActions: List<String> = PdfTopDockAction.DEFAULT_PINNED_IDS,
     val lastUpdateCheckAtMillis: Long = 0L,
+    val skippedUpdateVersionCode: Long = 0L,
+    val skippedUpdateReleaseKey: String = "",
     val appIconVariant: AppIconVariant = AppIconVariant.DEFAULT
 )
 
@@ -193,6 +195,8 @@ class PreferencesRepository(private val context: Context) {
         val PDF_TEXT_MODE_FONT_SIZE = intPreferencesKey("pdf_text_mode_font_size")
         val PDF_TOP_DOCK_PINNED = stringPreferencesKey("pdf_top_dock_pinned")
         val LAST_UPDATE_CHECK_AT = longPreferencesKey("last_update_check_at")
+        val SKIPPED_UPDATE_VERSION_CODE = longPreferencesKey("skipped_update_version_code")
+        val SKIPPED_UPDATE_RELEASE_KEY = stringPreferencesKey("skipped_update_release_key")
         val APP_ICON_VARIANT = stringPreferencesKey("app_icon_variant")
     }
 
@@ -257,6 +261,8 @@ class PreferencesRepository(private val context: Context) {
                 pdfTextModeFontSizeSp = (prefs[Keys.PDF_TEXT_MODE_FONT_SIZE] ?: 17).coerceIn(13, 26),
                 pdfTopDockPinnedActions = PdfTopDockAction.parseIds(prefs[Keys.PDF_TOP_DOCK_PINNED]),
                 lastUpdateCheckAtMillis = prefs[Keys.LAST_UPDATE_CHECK_AT] ?: 0L,
+                skippedUpdateVersionCode = prefs[Keys.SKIPPED_UPDATE_VERSION_CODE] ?: 0L,
+                skippedUpdateReleaseKey = prefs[Keys.SKIPPED_UPDATE_RELEASE_KEY] ?: "",
                 appIconVariant = AppIconVariant.fromId(prefs[Keys.APP_ICON_VARIANT])
             )
         }
@@ -412,6 +418,20 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setLastUpdateCheckAtMillis(timestampMillis: Long) {
         context.edgeDocDataStore.edit { it[Keys.LAST_UPDATE_CHECK_AT] = timestampMillis }
+    }
+
+    suspend fun setSkippedUpdate(versionCode: Long, releaseKey: String) {
+        context.edgeDocDataStore.edit {
+            it[Keys.SKIPPED_UPDATE_VERSION_CODE] = versionCode.coerceAtLeast(0L)
+            it[Keys.SKIPPED_UPDATE_RELEASE_KEY] = releaseKey.trim()
+        }
+    }
+
+    suspend fun clearSkippedUpdate() {
+        context.edgeDocDataStore.edit {
+            it.remove(Keys.SKIPPED_UPDATE_VERSION_CODE)
+            it.remove(Keys.SKIPPED_UPDATE_RELEASE_KEY)
+        }
     }
 
     suspend fun setAppIconVariant(variant: AppIconVariant) {

@@ -57,7 +57,11 @@ class AppContainer(context: Context) {
         )
     }
     val appUpdateManager: AppUpdateManager by lazy {
-        AppUpdateManager(cacheDir = appContext.cacheDir, configuredManifestUrl = null)
+        AppUpdateManager(
+            context = appContext,
+            cacheDir = appContext.cacheDir,
+            configuredManifestUrl = AppUpdateManager.DEFAULT_GITHUB_RELEASES_URL
+        )
     }
     val appIconManager: com.example.data.preferences.AppIconManager by lazy {
         com.example.data.preferences.AppIconManager(appContext)

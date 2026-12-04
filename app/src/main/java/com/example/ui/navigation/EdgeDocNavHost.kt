@@ -5,9 +5,16 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -66,8 +73,11 @@ import com.example.ui.settings.PdfSettingsScreen
 import com.example.ui.settings.SettingsDestination
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.settings.SettingsViewModel
+import com.example.data.update.AppUpdateState
 import com.example.ui.theme.EdgeDocMotion
 import com.example.ui.theme.LocalReduceMotion
+import com.example.ui.update.EdgeDocUpdateDialogsHost
+import com.example.ui.update.FloatingUpdatePill
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -104,6 +114,8 @@ fun EdgeDocRoot(container: AppContainer) {
     val prefs by container.preferencesRepository.userPreferences
         .collectAsStateWithLifecycle(initialValue = UserPreferences())
     val dockHapticsEnabled = prefs.dockSwipeHaptics
+    val updateState by container.appUpdateManager.state.collectAsStateWithLifecycle()
+    val updateUiSession by container.appUpdateManager.uiSession.collectAsStateWithLifecycle()
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
     var isDockScrubbing by remember { mutableStateOf(false) }
@@ -433,8 +445,22 @@ fun EdgeDocRoot(container: AppContainer) {
             }
 
             composable<AboutRoute> {
+                val vm: SettingsViewModel = viewModel(
+                    factory = SettingsViewModel.Factory(
+                        container.preferencesRepository,
+                        container.ocrModelManager,
+                        container.pdfRepository,
+                        container.notesRepository,
+                        container.scannerRepository,
+                        container.appUpdateManager,
+                        container.appIconManager
+                    )
+                )
                 AboutScreen(
                     selectedAppIcon = prefs.appIconVariant,
+                    appUpdateState = updateState,
+                    onCheckForUpdates = { vm.checkForAppUpdates() },
+                    onReviewUpdate = { container.appUpdateManager.openUpdateDialog() },
                     onBack = { navController.popBackStack() }
                 )
             }
@@ -470,71 +496,103 @@ fun EdgeDocRoot(container: AppContainer) {
             }
         }
 
-        if (currentTopLevelKey != null) {
-            FloatingPillBottomBar(
-                currentRouteKey = currentTopLevelKey,
-                pagerProgress = if (isMainTabs) pagerProgress else null,
-                hapticsEnabled = dockHapticsEnabled,
-                onScrubProgress = { fraction ->
-                    isDockScrubbing = true
-                    if (isSearchHome) {
-                        navController.popBackStack<MainTabsRoute>(inclusive = false)
-                    }
-                    val clamped = fraction.coerceIn(0f, 3f)
-                    val targetPage = clamped.roundToInt().coerceIn(0, 3)
-                    val offsetFrac = (clamped - targetPage).coerceIn(-0.5f, 0.5f)
-                    scope.launch {
-                        pagerState.scrollToPage(targetPage, offsetFrac)
-                    }
-                },
-                onScrubFinished = { dest ->
-                    isDockScrubbing = false
-                    val targetPage = when (dest) {
-                        TopLevelDestination.PDF -> 0
-                        TopLevelDestination.OCR -> 1
-                        TopLevelDestination.NOTES -> 2
-                        else -> 3
-                    }
-                    if (isSearchHome) {
-                        navController.popBackStack<MainTabsRoute>(inclusive = false)
-                    }
-                    scope.launch {
-                        pagerState.animateScrollToPage(targetPage, animationSpec = fluidSpring)
-                    }
-                },
-                onSelectDestination = { dest ->
-                    when (dest) {
-                        TopLevelDestination.PDF,
-                        TopLevelDestination.OCR,
-                        TopLevelDestination.NOTES,
-                        TopLevelDestination.SCANNER -> {
-                            val targetPage = when (dest) {
-                                TopLevelDestination.PDF -> 0
-                                TopLevelDestination.OCR -> 1
-                                TopLevelDestination.NOTES -> 2
-                                else -> 3
-                            }
-                            if (isSearchHome) {
-                                scope.launch { pagerState.scrollToPage(targetPage) }
-                                navController.popBackStack<MainTabsRoute>(inclusive = false)
-                            } else {
-                                scope.launch {
-                                    pagerState.animateScrollToPage(targetPage, animationSpec = fluidSpring)
-                                }
-                            }
-                        }
+        val downloadingState = updateState as? AppUpdateState.Downloading
+        val showFloatingPill = downloadingState != null && !updateUiSession.isDownloadExpanded
 
-                        TopLevelDestination.SEARCH -> {
-                            if (!isSearchHome) {
-                                navController.navigate(SearchHomeRoute) {
-                                    launchSingleTop = true
+        if (currentTopLevelKey != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FloatingUpdatePill(
+                    visible = showFloatingPill,
+                    downloadingState = downloadingState,
+                    onExpand = { container.appUpdateManager.expandDownloadPill() },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                FloatingPillBottomBar(
+                    currentRouteKey = currentTopLevelKey,
+                    pagerProgress = if (isMainTabs) pagerProgress else null,
+                    hapticsEnabled = dockHapticsEnabled,
+                    onScrubProgress = { fraction ->
+                        isDockScrubbing = true
+                        if (isSearchHome) {
+                            navController.popBackStack<MainTabsRoute>(inclusive = false)
+                        }
+                        val clamped = fraction.coerceIn(0f, 3f)
+                        val targetPage = clamped.roundToInt().coerceIn(0, 3)
+                        val offsetFrac = (clamped - targetPage).coerceIn(-0.5f, 0.5f)
+                        scope.launch {
+                            pagerState.scrollToPage(targetPage, offsetFrac)
+                        }
+                    },
+                    onScrubFinished = { dest ->
+                        isDockScrubbing = false
+                        val targetPage = when (dest) {
+                            TopLevelDestination.PDF -> 0
+                            TopLevelDestination.OCR -> 1
+                            TopLevelDestination.NOTES -> 2
+                            else -> 3
+                        }
+                        if (isSearchHome) {
+                            navController.popBackStack<MainTabsRoute>(inclusive = false)
+                        }
+                        scope.launch {
+                            pagerState.animateScrollToPage(targetPage, animationSpec = fluidSpring)
+                        }
+                    },
+                    onSelectDestination = { dest ->
+                        when (dest) {
+                            TopLevelDestination.PDF,
+                            TopLevelDestination.OCR,
+                            TopLevelDestination.NOTES,
+                            TopLevelDestination.SCANNER -> {
+                                val targetPage = when (dest) {
+                                    TopLevelDestination.PDF -> 0
+                                    TopLevelDestination.OCR -> 1
+                                    TopLevelDestination.NOTES -> 2
+                                    else -> 3
+                                }
+                                if (isSearchHome) {
+                                    scope.launch { pagerState.scrollToPage(targetPage) }
+                                    navController.popBackStack<MainTabsRoute>(inclusive = false)
+                                } else {
+                                    scope.launch {
+                                        pagerState.animateScrollToPage(targetPage, animationSpec = fluidSpring)
+                                    }
+                                }
+                            }
+
+                            TopLevelDestination.SEARCH -> {
+                                if (!isSearchHome) {
+                                    navController.navigate(SearchHomeRoute) {
+                                        launchSingleTop = true
+                                    }
                                 }
                             }
                         }
                     }
-                },
-                modifier = Modifier.align(Alignment.BottomCenter)
+                )
+            }
+        } else {
+            FloatingUpdatePill(
+                visible = showFloatingPill,
+                downloadingState = downloadingState,
+                onExpand = { container.appUpdateManager.expandDownloadPill() },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             )
         }
+
+        EdgeDocUpdateDialogsHost(
+            appUpdateManager = container.appUpdateManager,
+            preferencesRepository = container.preferencesRepository,
+            autoCheckOnStart = true
+        )
     }
 }

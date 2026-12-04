@@ -4,4 +4,5 @@
     <files-path name="signed_pdfs" path="signed_pdfs/" />
     <files-path name="downloaded_pdfs" path="downloaded_pdfs/" />
     <cache-path name="scanner_cache" path="scanner_cache/" />
+    <cache-path name="app_updates" path="app_updates/" />
 </paths>
