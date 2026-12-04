@@ -19,7 +19,7 @@ import java.io.IOException
 enum class ThemeMode {
     LIGHT,
     DARK,
-    SYSTEM
+    AMOLED
 }
 
 enum class AccentPalette(val label: String) {

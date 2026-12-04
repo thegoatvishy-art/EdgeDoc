@@ -2,7 +2,6 @@ package com.example.ui.theme
 
 import android.app.Activity
 import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +80,55 @@ private val DarkColorScheme = darkColorScheme(
     outlineVariant = ObsidianOutlineVariant,
     error = ErrorDarkRed,
     errorContainer = ErrorContainerDark
+)
+
+private val AmoledColorScheme = darkColorScheme(
+    primary = SkyPrimary,
+    onPrimary = SkyOnPrimary,
+    primaryContainer = SkyPrimaryContainer,
+    onPrimaryContainer = SkyOnPrimaryContainer,
+    secondary = MintSecondary,
+    onSecondary = MintOnSecondary,
+    secondaryContainer = MintContainer,
+    onSecondaryContainer = MintOnContainer,
+    tertiary = AmberDarkTertiary,
+    onTertiary = SkyOnPrimary,
+    tertiaryContainer = AmberDarkContainer,
+    onTertiaryContainer = AmberDarkOnContainer,
+    background = AmoledBackground,
+    onBackground = AmoledText,
+    surface = AmoledSurface,
+    onSurface = AmoledText,
+    surfaceVariant = AmoledSurfaceVariant,
+    onSurfaceVariant = AmoledTextMuted,
+    surfaceContainerLowest = AmoledSurfaceLowest,
+    surfaceContainerLow = AmoledSurfaceLow,
+    surfaceContainer = AmoledSurfaceContainer,
+    surfaceContainerHigh = AmoledSurfaceContainerHigh,
+    surfaceContainerHighest = AmoledSurfaceVariant,
+    surfaceTint = Color.Transparent,
+    outline = AmoledOutline,
+    outlineVariant = AmoledOutlineVariant,
+    error = ErrorDarkRed,
+    errorContainer = ErrorContainerDark
+)
+
+private fun applyAmoledSurfaces(base: ColorScheme): ColorScheme = base.copy(
+    background = AmoledBackground,
+    onBackground = AmoledText,
+    surface = AmoledSurface,
+    onSurface = AmoledText,
+    surfaceVariant = AmoledSurfaceVariant,
+    onSurfaceVariant = AmoledTextMuted,
+    surfaceContainerLowest = AmoledSurfaceLowest,
+    surfaceContainerLow = AmoledSurfaceLow,
+    surfaceContainer = AmoledSurfaceContainer,
+    surfaceContainerHigh = AmoledSurfaceContainerHigh,
+    surfaceContainerHighest = AmoledSurfaceVariant,
+    surfaceTint = Color.Transparent,
+    outline = AmoledOutline,
+    outlineVariant = AmoledOutlineVariant,
+    scrim = Color.Black
 )
 
 private fun applyAccentPalette(
@@ -209,11 +257,8 @@ fun EdgeDocTheme(
     reducedMotion: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val darkTheme = when (themeMode) {
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
+    val isDarkAppearance = themeMode != ThemeMode.LIGHT
+    val isAmoled = themeMode == ThemeMode.AMOLED
 
     val useDynamic = dynamicColor &&
         accentPalette == AccentPalette.MONET_DYNAMIC &&
@@ -222,11 +267,20 @@ fun EdgeDocTheme(
     val colorScheme = when {
         useDynamic -> {
             val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            val dynamicScheme = if (isDarkAppearance) {
+                dynamicDarkColorScheme(context)
+            } else {
+                dynamicLightColorScheme(context)
+            }
+            if (isAmoled) applyAmoledSurfaces(dynamicScheme) else dynamicScheme
         }
         else -> {
-            val base = if (darkTheme) DarkColorScheme else LightColorScheme
-            applyAccentPalette(base, accentPalette, darkTheme, customAccentColorArgb)
+            val base = when (themeMode) {
+                ThemeMode.LIGHT -> LightColorScheme
+                ThemeMode.DARK -> DarkColorScheme
+                ThemeMode.AMOLED -> AmoledColorScheme
+            }
+            applyAccentPalette(base, accentPalette, isDarkAppearance, customAccentColorArgb)
         }
     }
 
@@ -235,8 +289,8 @@ fun EdgeDocTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
-                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
+                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDarkAppearance
+                WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !isDarkAppearance
             }
         }
     }

@@ -259,7 +259,7 @@ class EdgeDocUpgradesTest {
             up()
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("accent_chip_custom").performClick()
+        composeTestRule.onNodeWithTag("accent_chip_custom").performScrollTo().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             ShadowLooper.idleMainLooper()
             composeTestRule.onAllNodes(hasTestTag("custom_accent_apply_button"))

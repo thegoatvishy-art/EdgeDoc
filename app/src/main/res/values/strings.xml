@@ -89,7 +89,9 @@
     <string name="model_manager_title">OCR Model Manager</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_system">System Default</string>
+    <string name="theme_amoled">AMOLED</string>
+    <string name="settings_theme_title">Theme</string>
+    <string name="settings_theme_desc">Choose Light, Dark, or pure-black AMOLED mode</string>
     <string name="settings_dynamic_color">Dynamic Color</string>
     <string name="settings_dynamic_color_desc">Adapt colors from your wallpaper (Android 12+)</string>
     <string name="settings_dock_haptics">Dock Swipe Haptics</string>

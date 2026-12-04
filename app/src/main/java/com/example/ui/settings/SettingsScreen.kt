@@ -150,10 +150,10 @@ private val SettingsSearchIndex: List<SettingsSearchEntry> = listOf(
         id = "app_theme_mode",
         destination = SettingsDestination.APPEARANCE,
         categoryGroup = "UI & Appearance · Appearance",
-        title = "Theme Mode",
-        subtitle = "Light, Dark and System Default appearance",
+        title = "Theme",
+        subtitle = "Light, Dark and pure-black AMOLED modes",
         icon = Icons.Outlined.Palette,
-        keywords = listOf("light", "dark", "system", "night", "mode", "theme")
+        keywords = listOf("light", "dark", "amoled", "black", "oled", "night", "mode", "theme")
     ),
     SettingsSearchEntry(
         id = "app_dynamic_color",
