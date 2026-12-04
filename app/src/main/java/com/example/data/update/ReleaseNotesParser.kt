@@ -34,6 +34,7 @@ object ReleaseNotesParser {
     private val json = Json { ignoreUnknownKeys = true }
 
     private val semVerExtractRegex = Regex("""v?(\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?)(?:\+(\d+))?""", RegexOption.IGNORE_CASE)
+    private val buildTagSuffixRegex = Regex("""-build\.(\d+)$""", RegexOption.IGNORE_CASE)
     private val versionCodeBodyRegex = Regex("""(?:version\s*code|versioncode|build\s*(?:number|code)?)\s*[:=#-]?\s*(\d+)""", RegexOption.IGNORE_CASE)
     private val headingRegex = Regex("""^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$""")
     private val boldSectionRegex = Regex("""^\s*\*\*(.+?)\*\*\s*:?\s*$""")
@@ -123,11 +124,12 @@ object ReleaseNotesParser {
     }
 
     fun normalizeVersionName(raw: String): String {
-        return raw.trim()
+        val cleaned = raw.trim()
             .removePrefix("v")
             .removePrefix("V")
             .substringBefore("+")
             .trim()
+        return buildTagSuffixRegex.replace(cleaned, "").trim()
     }
 
     fun compareSemanticVersions(remoteRaw: String, currentRaw: String): Int {
@@ -347,6 +349,8 @@ object ReleaseNotesParser {
         if (lower.contains("sha256") || lower.contains("sha-256") || lower.contains("md5") || lower.contains("checksum")) return true
         if (lower.startsWith("automatically generated ") && lower.contains("apk")) return true
         if (lower.startsWith("built from the latest")) return true
+        if (lower.startsWith("production-signed edgedoc apk")) return true
+        if (lower.startsWith("install this apk only if")) return true
         if (Regex("""^[a-f0-9]{32,128}\s*\*?\S*$""").matches(lower)) return true
         if (Regex("""^[-*+•]?\s*`?[\w.-]+\.apk`?\b.*$""", RegexOption.IGNORE_CASE).matches(line)) return true
         return false
@@ -376,7 +380,10 @@ object ReleaseNotesParser {
         if (!text.any { it.isLetter() }) return false
         val lower = text.lowercase()
         if (lower.startsWith("versioncode") || lower.startsWith("version code")) return false
-        if (lower == "whats new" || lower == "what's new" || lower == "changelog") return false
+        if (lower.startsWith("version:") || lower.startsWith("version name:")) return false
+        if (lower.startsWith("application id:") || lower.startsWith("package:")) return false
+        if (lower.startsWith("sha-256:") || lower.startsWith("sha256:")) return false
+        if (lower == "whats new" || lower == "what's new" || lower == "changelog" || lower == "what's changed") return false
         return true
     }
 

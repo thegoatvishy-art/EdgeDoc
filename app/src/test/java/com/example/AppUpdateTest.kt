@@ -508,7 +508,7 @@ class AppUpdateTest {
     }
 
     @Test
-    fun `about screen exposes manual check for updates trigger`() {
+    fun `about screen always renders check for updates row and triggers callback`() {
         var checked = false
         composeTestRule.setContent {
             EdgeDocTheme {
@@ -522,5 +522,51 @@ class AppUpdateTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("about_check_updates_row").assertIsDisplayed().performClick()
         assertTrue(checked)
+    }
+
+    @Test
+    fun `about screen renders updates row even with defaults and shows checking spinner`() {
+        composeTestRule.setContent {
+            EdgeDocTheme {
+                AboutScreen(
+                    appUpdateState = AppUpdateState.Checking(),
+                    onBack = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("about_check_updates_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("about_updates_checking_indicator", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun `release notes parser handles android-release workflow tag and strips metadata bullets`() {
+        val workflowBody = """
+            Production-signed EdgeDoc APK.
+
+            - Application ID: com.aistudio.edgedoc.vkmxqz
+            - Version: 1.0.2
+            - Version code: 3
+            - SHA-256: 0123456789abcdef
+
+            Install this APK only if you understand that it uses the permanent EdgeDoc production signing certificate.
+
+            ## What's Changed
+            * Added compact sticky update dialog by @thegoatvishy-art in https://github.com/thegoatvishy-art/EdgeDoc/pull/19
+            * Improved scanner edge alignment (#20)
+        """.trimIndent()
+        val json = githubReleaseJson(
+            tagName = "v1.0.2-build.14",
+            title = "EdgeDoc 1.0.2 (Build 14)",
+            body = workflowBody,
+            apkSize = 1024L
+        )
+        val parsed = ReleaseNotesParser.parseReleasePayload(json)
+        assertEquals("1.0.2", parsed.versionName)
+        assertEquals(3, parsed.versionCode)
+        assertEquals(2, parsed.highlights.size)
+        assertEquals("Added compact sticky update dialog", parsed.highlights[0])
+        assertEquals("Improved scanner edge alignment", parsed.highlights[1])
     }
 }

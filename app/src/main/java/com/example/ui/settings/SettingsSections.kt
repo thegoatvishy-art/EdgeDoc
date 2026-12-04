@@ -127,7 +127,8 @@ internal fun PreferencesRow(
     subtitle: String? = null,
     onClick: () -> Unit,
     iconTint: Color = MaterialTheme.colorScheme.primary,
-    testTagName: String? = null
+    testTagName: String? = null,
+    trailingContent: (@Composable () -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val rowMod = Modifier
@@ -167,6 +168,9 @@ internal fun PreferencesRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+        if (trailingContent != null) {
+            trailingContent()
         }
     }
 }

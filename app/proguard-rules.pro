@@ -30,4 +30,11 @@
 -keep class com.example.data.pdf.SignaturePoint { *; }
 -keep class com.example.data.pdf.SignatureStroke { *; }
 
+# Keep Kotlinx Serialization GitHub update metadata models
+-keepclassmembers class com.example.data.update.** {
+    kotlinx.serialization.KSerializer Companion;
+}
+-keep class com.example.data.update.GitHubReleaseDto { *; }
+-keep class com.example.data.update.GitHubReleaseAssetDto { *; }
+-keep class com.example.data.update.AppUpdateManifest { *; }
 

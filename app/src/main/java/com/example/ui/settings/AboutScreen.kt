@@ -19,12 +19,16 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,12 +87,23 @@ private val EdgeDocLicenses = listOf(
 fun AboutScreen(
     selectedAppIcon: AppIconVariant = AppIconVariant.DEFAULT,
     appUpdateState: AppUpdateState = AppUpdateState.Idle(),
-    onCheckForUpdates: (() -> Unit)? = null,
+    statusMessage: String? = null,
+    onClearStatusMessage: (() -> Unit)? = null,
+    onCheckForUpdates: () -> Unit = {},
     onReviewUpdate: (() -> Unit)? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val installedVersion = remember(context) { InstalledVersionInfo.read(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(statusMessage) {
+        if (!statusMessage.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(statusMessage)
+            onClearStatusMessage?.invoke()
+        }
+    }
+
     Scaffold(
         topBar = {
             PreferencesTopBar(
@@ -97,6 +112,7 @@ fun AboutScreen(
                 backButtonTestTag = "about_back_button"
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
         Box(
@@ -160,43 +176,72 @@ fun AboutScreen(
                     }
                 }
 
-                if (onCheckForUpdates != null) {
-                    item(key = "about_updates") {
-                        val updateSubtitle = when (appUpdateState) {
-                            is AppUpdateState.Checking -> "Checking GitHub Releases…"
-                            is AppUpdateState.UpdateAvailable ->
-                                "Update v${appUpdateState.manifest.versionName} available · Tap to review"
-                            is AppUpdateState.Downloading ->
-                                "Downloading v${appUpdateState.manifest.versionName} (${(appUpdateState.progress * 100).toInt()}%)"
-                            is AppUpdateState.ReadyToInstall ->
-                                "v${appUpdateState.manifest.versionName} ready · Tap to install"
-                            is AppUpdateState.UpToDate ->
-                                "EdgeDoc v${installedVersion.versionName} is up to date · Tap to recheck"
-                            is AppUpdateState.Error -> appUpdateState.message
-                            is AppUpdateState.NotConfigured -> appUpdateState.detail
-                            is AppUpdateState.Idle -> "Check GitHub Releases for new EdgeDoc updates"
-                        }
-                        PreferencesGroup(
-                            title = "Updates",
-                            testTagName = "about_updates_group"
-                        ) {
-                            PreferencesRow(
-                                icon = Icons.Outlined.SystemUpdate,
-                                title = "Check for Updates",
-                                subtitle = updateSubtitle,
-                                onClick = {
-                                    when (appUpdateState) {
-                                        is AppUpdateState.UpdateAvailable,
-                                        is AppUpdateState.Downloading,
-                                        is AppUpdateState.ReadyToInstall -> {
-                                            (onReviewUpdate ?: onCheckForUpdates).invoke()
-                                        }
-                                        else -> onCheckForUpdates()
+                item(key = "about_updates") {
+                    val updateSubtitle = when (appUpdateState) {
+                        is AppUpdateState.Checking -> "Checking GitHub Releases…"
+                        is AppUpdateState.UpdateAvailable ->
+                            "Update v${appUpdateState.manifest.versionName} available · Tap to review"
+                        is AppUpdateState.Downloading ->
+                            "Downloading v${appUpdateState.manifest.versionName} (${(appUpdateState.progress * 100).toInt()}%)"
+                        is AppUpdateState.ReadyToInstall ->
+                            "v${appUpdateState.manifest.versionName} ready · Tap to install"
+                        is AppUpdateState.UpToDate ->
+                            "EdgeDoc v${installedVersion.versionName} is up to date · Tap to recheck"
+                        is AppUpdateState.Error -> appUpdateState.message
+                        is AppUpdateState.NotConfigured -> appUpdateState.detail
+                        is AppUpdateState.Idle -> "Check GitHub Releases for new EdgeDoc updates"
+                    }
+                    PreferencesGroup(
+                        title = "Updates",
+                        testTagName = "about_updates_group"
+                    ) {
+                        PreferencesRow(
+                            icon = Icons.Outlined.SystemUpdate,
+                            title = "Check for Updates",
+                            subtitle = updateSubtitle,
+                            onClick = {
+                                when (appUpdateState) {
+                                    is AppUpdateState.UpdateAvailable,
+                                    is AppUpdateState.Downloading,
+                                    is AppUpdateState.ReadyToInstall -> {
+                                        (onReviewUpdate ?: onCheckForUpdates).invoke()
                                     }
-                                },
-                                testTagName = "about_check_updates_row"
-                            )
-                        }
+                                    is AppUpdateState.Checking -> Unit
+                                    else -> onCheckForUpdates()
+                                }
+                            },
+                            testTagName = "about_check_updates_row",
+                            trailingContent = when (appUpdateState) {
+                                is AppUpdateState.Checking -> {
+                                    {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .testTag("about_updates_checking_indicator")
+                                        )
+                                    }
+                                }
+                                is AppUpdateState.UpdateAvailable,
+                                is AppUpdateState.ReadyToInstall -> {
+                                    {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Text(
+                                                text = if (appUpdateState is AppUpdateState.ReadyToInstall) "Ready" else "New",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                else -> null
+                            }
+                        )
                     }
                 }
 

@@ -456,9 +456,12 @@ fun EdgeDocRoot(container: AppContainer) {
                         container.appIconManager
                     )
                 )
+                val settingsUiState by vm.uiState.collectAsStateWithLifecycle()
                 AboutScreen(
                     selectedAppIcon = prefs.appIconVariant,
                     appUpdateState = updateState,
+                    statusMessage = settingsUiState.statusMessage,
+                    onClearStatusMessage = vm::clearStatusMessage,
                     onCheckForUpdates = { vm.checkForAppUpdates() },
                     onReviewUpdate = { container.appUpdateManager.openUpdateDialog() },
                     onBack = { navController.popBackStack() }
