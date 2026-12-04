@@ -1,18 +1,14 @@
-
-name: Build EdgeDoc APK
+name: Build EdgeDoc Debug APK (manual)
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: edgedoc-apk-build
-  cancel-in-progress: true
+  group: edgedoc-debug-build
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -45,7 +41,7 @@ jobs:
             "platforms;android-36.1" \
             "build-tools;36.1.0"
 
-      - name: Generate debug signing key
+      - name: Generate temporary debug signing key
         run: |
           keytool -genkeypair -v \
             -keystore debug.keystore \
@@ -57,31 +53,15 @@ jobs:
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Build EdgeDoc APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Build debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon
 
       - name: Rename APK
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk \
-             EdgeDoc-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk EdgeDoc-debug.apk
 
-      - name: Upload APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: EdgeDoc-APK
+          name: EdgeDoc-debug-${{ github.run_number }}
           path: EdgeDoc-debug.apk
           if-no-files-found: error
-
-      - name: Publish GitHub Release
-        if: github.event_name == 'push'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest
-          name: Latest EdgeDoc Build
-          target_commitish: ${{ github.sha }}
-          body: |
-            Automatically generated EdgeDoc APK.
-            Built from the latest main branch source code.
-          files: EdgeDoc-debug.apk
-          overwrite_files: true
-          make_latest: true
