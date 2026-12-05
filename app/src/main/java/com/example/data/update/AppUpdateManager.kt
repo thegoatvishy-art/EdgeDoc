@@ -2,6 +2,7 @@ package com.example.data.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -23,6 +24,7 @@ import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
@@ -149,8 +151,130 @@ data class UpdateUiSessionState(
     val showReadyDialog: Boolean = false,
     val dismissedForSessionKey: String? = null,
     val lastAvailableManifest: AppUpdateManifest? = null,
-    val statusNotice: String? = null
+    val statusNotice: String? = null,
+    val downloadErrorMessage: String? = null
 )
+
+internal data class InspectedApkPackage(
+    val packageName: String,
+    val versionCode: Long,
+    val activeSignerSha256s: Set<String>,
+    val signingHistorySha256s: Set<String>
+)
+
+internal interface ApkPackageInspector {
+    fun readInstalledPackage(context: Context): InspectedApkPackage?
+    fun readArchivePackage(context: Context, apkFile: File): InspectedApkPackage?
+}
+
+internal object AndroidApkPackageInspector : ApkPackageInspector {
+
+    override fun readInstalledPackage(context: Context): InspectedApkPackage? {
+        val pm = context.packageManager
+        val pkgInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull() ?: return null
+        return extractFromPackageInfo(pkgInfo, Build.VERSION.SDK_INT)
+    }
+
+    override fun readArchivePackage(context: Context, apkFile: File): InspectedApkPackage? {
+        val pm = context.packageManager
+        val pkgInfo = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull() ?: return null
+        return extractFromPackageInfo(pkgInfo, Build.VERSION.SDK_INT)
+    }
+
+    internal fun extractFromPackageInfo(
+        packageInfo: PackageInfo,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): InspectedApkPackage {
+        val versionCode = if (sdkInt >= Build.VERSION_CODES.P) {
+            packageInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            packageInfo.versionCode.toLong()
+        }
+
+        val activeList: List<String>
+        val historySet: Set<String>
+
+        if (sdkInt >= Build.VERSION_CODES.P) {
+            val signingInfo = packageInfo.signingInfo
+            if (signingInfo != null) {
+                val apkSigners = signingInfo.apkContentsSigners
+                    ?.mapNotNull { sig -> runCatching { sha256Fingerprint(sig.toByteArray()) }.getOrNull() }
+                    .orEmpty()
+                val historySigners = if (!signingInfo.hasMultipleSigners()) {
+                    signingInfo.signingCertificateHistory
+                        ?.mapNotNull { sig -> runCatching { sha256Fingerprint(sig.toByteArray()) }.getOrNull() }
+                        .orEmpty()
+                } else {
+                    emptyList()
+                }
+                activeList = apkSigners.ifEmpty {
+                    historySigners.lastOrNull()?.let { listOf(it) }.orEmpty()
+                }
+                historySet = (historySigners + activeList).toSet()
+            } else {
+                val legacy = extractLegacySignatures(packageInfo)
+                activeList = legacy
+                historySet = legacy.toSet()
+            }
+        } else {
+            val legacy = extractLegacySignatures(packageInfo)
+            activeList = legacy
+            historySet = legacy.toSet()
+        }
+
+        return InspectedApkPackage(
+            packageName = packageInfo.packageName.orEmpty(),
+            versionCode = versionCode,
+            activeSignerSha256s = activeList.toSet(),
+            signingHistorySha256s = historySet
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractLegacySignatures(packageInfo: PackageInfo): List<String> {
+        return packageInfo.signatures
+            ?.mapNotNull { sig -> runCatching { sha256Fingerprint(sig.toByteArray()) }.getOrNull() }
+            .orEmpty()
+    }
+
+    internal fun sha256Fingerprint(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.joinToString(":") { byte -> "%02X".format(byte) }
+    }
+
+    internal fun shortFingerprint(fingerprint: String): String {
+        return if (fingerprint.length > 20) {
+            "${fingerprint.take(11)}…${fingerprint.takeLast(8)}"
+        } else {
+            fingerprint
+        }
+    }
+}
 
 class AppUpdateManager(
     private val context: Context?,
@@ -181,6 +305,7 @@ class AppUpdateManager(
             .build()
     }
 
+    internal var packageInspector: ApkPackageInspector = AndroidApkPackageInspector
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeDownloadJob: Job? = null
 
@@ -337,7 +462,8 @@ class AppUpdateManager(
                 isDownloadExpanded = false,
                 showReadyDialog = false,
                 lastAvailableManifest = manifest,
-                statusNotice = null
+                statusNotice = null,
+                downloadErrorMessage = null
             )
         }
         val job = backgroundScope.launch {
@@ -385,21 +511,29 @@ class AppUpdateManager(
 
             httpClient.newCall(req).execute().use { response ->
                 if (!response.isSuccessful) {
+                    val msg = "Download failed (HTTP ${response.code})."
                     val err = AppUpdateState.Error(
                         currentVersionName = installed.versionName,
                         currentVersionCode = installed.versionCode,
-                        message = "Download failed (HTTP ${response.code})."
+                        message = msg
                     )
                     _state.value = err
+                    _uiSession.update {
+                        it.copy(isDownloadExpanded = false, showReadyDialog = false, downloadErrorMessage = msg)
+                    }
                     return@withContext err
                 }
                 val body = response.body ?: run {
+                    val msg = "Empty APK response body."
                     val err = AppUpdateState.Error(
                         currentVersionName = installed.versionName,
                         currentVersionCode = installed.versionCode,
-                        message = "Empty APK response body."
+                        message = msg
                     )
                     _state.value = err
+                    _uiSession.update {
+                        it.copy(isDownloadExpanded = false, showReadyDialog = false, downloadErrorMessage = msg)
+                    }
                     return@withContext err
                 }
                 val total = body.contentLength().takeIf { it > 0L } ?: manifest.sizeBytes
@@ -435,7 +569,13 @@ class AppUpdateManager(
                     message = verificationFailure
                 )
                 _state.value = err
-                _uiSession.update { it.copy(isDownloadExpanded = false, showReadyDialog = false) }
+                _uiSession.update {
+                    it.copy(
+                        isDownloadExpanded = false,
+                        showReadyDialog = false,
+                        downloadErrorMessage = verificationFailure
+                    )
+                }
                 return@withContext err
             }
 
@@ -459,7 +599,8 @@ class AppUpdateManager(
                     showUpdateDialog = false,
                     isDownloadExpanded = false,
                     showReadyDialog = true,
-                    lastAvailableManifest = manifest
+                    lastAvailableManifest = manifest,
+                    downloadErrorMessage = null
                 )
             }
             ready
@@ -475,13 +616,16 @@ class AppUpdateManager(
             throw e
         } catch (e: Exception) {
             tempFile.delete()
+            val msg = e.message ?: "Failed to download update package."
             val err = AppUpdateState.Error(
                 currentVersionName = installed.versionName,
                 currentVersionCode = installed.versionCode,
-                message = e.message ?: "Failed to download update package."
+                message = msg
             )
             _state.value = err
-            _uiSession.update { it.copy(isDownloadExpanded = false) }
+            _uiSession.update {
+                it.copy(isDownloadExpanded = false, showReadyDialog = false, downloadErrorMessage = msg)
+            }
             err
         }
     }
@@ -507,31 +651,36 @@ class AppUpdateManager(
         }
         val ctx = context
         if (ctx != null) {
-            val archiveInfo = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    ctx.packageManager.getPackageArchiveInfo(
-                        apkFile.absolutePath,
-                        PackageManager.PackageInfoFlags.of(0)
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    ctx.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
-                }
-            }.getOrNull()
+            val archivePkg = packageInspector.readArchivePackage(ctx, apkFile)
+                ?: return "Downloaded APK package could not be parsed or verified."
 
-            if (archiveInfo != null) {
-                if (archiveInfo.packageName != ctx.packageName) {
-                    return "Update package ID mismatch (${archiveInfo.packageName})."
-                }
-                val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    archiveInfo.longVersionCode
-                } else {
-                    @Suppress("DEPRECATION")
-                    archiveInfo.versionCode.toLong()
-                }
-                if (installed.versionCode > 0 && archiveCode > 0L && archiveCode < installed.versionCode.toLong()) {
-                    return "Downloaded APK version ($archiveCode) is older than installed (${installed.versionCode})."
-                }
+            if (archivePkg.packageName != ctx.packageName) {
+                return "Update package ID mismatch (${archivePkg.packageName})."
+            }
+            if (installed.versionCode > 0 && archivePkg.versionCode > 0L && archivePkg.versionCode < installed.versionCode.toLong()) {
+                return "Downloaded APK version (${archivePkg.versionCode}) is older than installed (${installed.versionCode})."
+            }
+
+            val installedPkg = packageInspector.readInstalledPackage(ctx)
+            val installedSigners = installedPkg?.activeSignerSha256s.orEmpty()
+            if (installedSigners.isEmpty()) {
+                return "Unable to verify the installed EdgeDoc signing certificate. Update blocked for safety."
+            }
+
+            val archiveSigners = archivePkg.activeSignerSha256s
+            if (archiveSigners.isEmpty()) {
+                return "Downloaded APK is missing a valid signing certificate and cannot be installed."
+            }
+
+            val exactMatch = archiveSigners == installedSigners
+            val validRotationMatch = installedSigners.size == 1 &&
+                archiveSigners.size == 1 &&
+                installedSigners.first() in archivePkg.signingHistorySha256s
+
+            if (!exactMatch && !validRotationMatch) {
+                val installedShort = AndroidApkPackageInspector.shortFingerprint(installedSigners.first())
+                val archiveShort = AndroidApkPackageInspector.shortFingerprint(archiveSigners.first())
+                return "Update signature mismatch: downloaded APK ($archiveShort) does not match installed EdgeDoc ($installedShort). Installation was blocked to prevent a signature conflict."
             }
         }
         return null
@@ -655,6 +804,10 @@ class AppUpdateManager(
 
     fun clearStatusNotice() {
         _uiSession.update { it.copy(statusNotice = null) }
+    }
+
+    fun dismissDownloadError() {
+        _uiSession.update { it.copy(downloadErrorMessage = null) }
     }
 
     fun resetState() {

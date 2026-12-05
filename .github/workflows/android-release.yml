@@ -74,7 +74,32 @@ jobs:
             "platforms;android-36.1" \
             "build-tools;36.1.0"
 
-      - name: Increment app version and commit it
+      - name: Restore and verify production keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$RUNNER_TEMP/edgedoc-production-release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -v \
+            -keystore "$KEYSTORE_PATH" \
+            -storepass "$RELEASE_STORE_PASSWORD" \
+            -alias "$RELEASE_KEY_ALIAS" > "$RUNNER_TEMP/keystore-check.txt"
+          EXPECTED_FINGERPRINT="26:60:1E:F1:43:EE:1B:C3:90:FA:F6:11:0B:A0:44:1F:5C:E1:92:19:DC:FE:BF:AA:1A:CD:30:02:D6:AD:B7:31"
+          grep -Fq "$EXPECTED_FINGERPRINT" "$RUNNER_TEMP/keystore-check.txt" || {
+            echo "::error::The configured keystore certificate does not match the approved EdgeDoc production key."
+            exit 1
+          }
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
+      - name: Run unit tests before release
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Prepare version bump in workspace (without committing)
         id: bump_version
         env:
           RELEASE_TYPE: ${{ inputs.release_type }}
@@ -116,34 +141,6 @@ jobs:
               output.write(f"version_code={code}\n")
           PY
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/build.gradle.kts
-          git commit -m "chore(release): bump app version"
-          git push origin HEAD:main
-
-      - name: Restore and verify production keystore
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          KEYSTORE_PATH="$RUNNER_TEMP/edgedoc-production-release.jks"
-          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-          chmod 600 "$KEYSTORE_PATH"
-          keytool -list -v \
-            -keystore "$KEYSTORE_PATH" \
-            -storepass "$RELEASE_STORE_PASSWORD" \
-            -alias "$RELEASE_KEY_ALIAS" > "$RUNNER_TEMP/keystore-check.txt"
-          EXPECTED_FINGERPRINT="26:60:1E:F1:43:EE:1B:C3:90:FA:F6:11:0B:A0:44:1F:5C:E1:92:19:DC:FE:BF:AA:1A:CD:30:02:D6:AD:B7:31"
-          grep -Fq "$EXPECTED_FINGERPRINT" "$RUNNER_TEMP/keystore-check.txt" || {
-            echo "::error::The configured keystore certificate does not match the approved EdgeDoc production key."
-            exit 1
-          }
-          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-
       - name: Build signed production APK
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/edgedoc-production-release.jks
@@ -158,8 +155,13 @@ jobs:
           set -euo pipefail
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK_PATH"
+          VERSION_NAME="${{ steps.bump_version.outputs.version_name }}"
+          VERSION_CODE="${{ steps.bump_version.outputs.version_code }}"
           BUILD_TOOLS="$ANDROID_HOME/build-tools/36.1.0"
-          "$BUILD_TOOLS/aapt" dump badging "$APK_PATH" | grep -F "package: name='com.aistudio.edgedoc.vkmxqz'"
+          BADGING=$("$BUILD_TOOLS/aapt" dump badging "$APK_PATH")
+          echo "$BADGING" | grep -F "package: name='com.aistudio.edgedoc.vkmxqz'"
+          echo "$BADGING" | grep -F "versionCode='${VERSION_CODE}'"
+          echo "$BADGING" | grep -F "versionName='${VERSION_NAME}'"
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK_PATH"
           "$BUILD_TOOLS/apksigner" verify --print-certs "$APK_PATH" > "$RUNNER_TEMP/apk-certificate.txt"
           APK_FINGERPRINT=$(sed -n 's/.*SHA-256 digest: //p' "$RUNNER_TEMP/apk-certificate.txt" | head -1 | tr -d ":" | tr "[:upper:]" "[:lower:]")
@@ -168,8 +170,6 @@ jobs:
             echo "::error::The APK was signed with an unexpected certificate."
             exit 1
           fi
-          VERSION_NAME="${{ steps.bump_version.outputs.version_name }}"
-          VERSION_CODE="${{ steps.bump_version.outputs.version_code }}"
           cp "$APK_PATH" EdgeDoc-production.apk
           SHA256=$(sha256sum EdgeDoc-production.apk | awk '{print $1}')
           TAG="v${VERSION_NAME}-build.${GITHUB_RUN_NUMBER}"
@@ -177,6 +177,15 @@ jobs:
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push verified version bump
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/build.gradle.kts
+          git commit -m "chore(release): bump app version to v${{ steps.release_meta.outputs.version_name }} (${{ steps.release_meta.outputs.version_code }})"
+          git push origin HEAD:main
 
       - name: Upload production APK artifact
         uses: actions/upload-artifact@v4

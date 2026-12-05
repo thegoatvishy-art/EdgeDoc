@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -856,6 +858,45 @@ fun EdgeDocUpdateDialogsHost(
             statusNotice = uiSession.statusNotice,
             onInstallNow = { appUpdateManager.installDownloadedUpdate(context) },
             onInstallLater = { appUpdateManager.dismissReadyDialog() }
+        )
+    }
+
+    val downloadError = uiSession.downloadErrorMessage
+    if (!downloadError.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = { appUpdateManager.dismissDownloadError() },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = "Update Verification Failed",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = downloadError,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { appUpdateManager.dismissDownloadError() },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("update_error_dismiss_button")
+                ) {
+                    Text("OK")
+                }
+            },
+            modifier = Modifier.testTag("update_error_dialog")
         )
     }
 }

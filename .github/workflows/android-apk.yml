@@ -43,20 +43,55 @@ jobs:
             "platforms;android-36.1" \
             "build-tools;36.1.0"
 
-      - name: Generate temporary debug signing key
+      - name: Validate persistent debug signing secret
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          keytool -genkeypair -v \
+          set -euo pipefail
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Required repository secret DEBUG_KEYSTORE_BASE64 is missing. Add a persistent debug keystore base64 secret (never generate an ephemeral debug keystore in CI and never reuse the production keystore)."
+            exit 1
+          fi
+
+      - name: Restore and verify persistent debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
+          chmod 600 debug.keystore
+          keytool -list -v \
             -keystore debug.keystore \
             -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+            -alias androiddebugkey > "$RUNNER_TEMP/debug-keystore-check.txt"
+          PRODUCTION_FINGERPRINT="26:60:1E:F1:43:EE:1B:C3:90:FA:F6:11:0B:A0:44:1F:5C:E1:92:19:DC:FE:BF:AA:1A:CD:30:02:D6:AD:B7:31"
+          if grep -Fq "$PRODUCTION_FINGERPRINT" "$RUNNER_TEMP/debug-keystore-check.txt"; then
+            echo "::error::DEBUG_KEYSTORE_BASE64 must NOT use the EdgeDoc production signing certificate."
+            exit 1
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
+
+      - name: Verify debug APK signature and separation from production
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK_PATH"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/36.1.0"
+          "$BUILD_TOOLS/aapt" dump badging "$APK_PATH" | grep -F "package: name='com.aistudio.edgedoc.vkmxqz'"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK_PATH"
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$APK_PATH" > "$RUNNER_TEMP/debug-apk-cert.txt"
+          APK_FINGERPRINT=$(sed -n 's/.*SHA-256 digest: //p' "$RUNNER_TEMP/debug-apk-cert.txt" | head -1 | tr -d ":" | tr "[:upper:]" "[:lower:]")
+          PRODUCTION_APK_FINGERPRINT="26601ef143ee1bc390faf6110ba0441f5ce19219dcfebfaa1acd3002d6adb731"
+          if [ -z "$APK_FINGERPRINT" ] || [ "$APK_FINGERPRINT" = "$PRODUCTION_APK_FINGERPRINT" ]; then
+            echo "::error::Invalid debug APK signing fingerprint or accidental reuse of production certificate."
+            exit 1
+          fi
+          echo "Verified Debug APK SHA-256: $APK_FINGERPRINT"
 
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk EdgeDoc-debug.apk
