@@ -103,11 +103,16 @@ jobs:
         id: bump_version
         env:
           RELEASE_TYPE: ${{ inputs.release_type }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           python3 <<'PY'
+          import json
           import os
           import re
+          import urllib.error
+          import urllib.request
           from pathlib import Path
 
           path = Path("app/build.gradle.kts")
@@ -132,6 +137,37 @@ jobs:
           else:
               raise SystemExit("Invalid release type")
 
+          # Ensure monotonic versionCode strictly exceeds any previously published GitHub Release
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GITHUB_TOKEN"]
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases?per_page=20",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": f"Bearer {token}",
+                  "User-Agent": "EdgeDoc-Release-CI"
+              }
+          )
+          max_released_code = 0
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  releases = json.loads(resp.read().decode("utf-8"))
+                  for rel in releases:
+                      if rel.get("draft"):
+                          continue
+                      body = rel.get("body") or ""
+                      m = re.search(r'(?:Version code|versionCode)\s*[:=]\s*(\d+)', body, re.IGNORECASE)
+                      if m:
+                          max_released_code = max(max_released_code, int(m.group(1)))
+          except urllib.error.HTTPError as e:
+              if e.code != 404:
+                  raise
+
+          if code <= max_released_code:
+              raise SystemExit(
+                  f"Computed versionCode ({code}) is not greater than latest published release ({max_released_code})."
+              )
+
           new_name = f"{major}.{minor}.{patch}"
           content = re.sub(r'versionCode\s*=\s*\d+', f'versionCode = {code}', content, count=1)
           content = re.sub(r'versionName\s*=\s*"[^"]+"', f'versionName = "{new_name}"', content, count=1)
@@ -149,7 +185,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-daemon
 
-      - name: Verify APK and prepare release metadata
+      - name: Verify APK, alignment, and prepare release metadata
         id: release_meta
         run: |
           set -euo pipefail
@@ -162,6 +198,7 @@ jobs:
           echo "$BADGING" | grep -F "package: name='com.aistudio.edgedoc.vkmxqz'"
           echo "$BADGING" | grep -F "versionCode='${VERSION_CODE}'"
           echo "$BADGING" | grep -F "versionName='${VERSION_NAME}'"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK_PATH"
           "$BUILD_TOOLS/apksigner" verify --verbose "$APK_PATH"
           "$BUILD_TOOLS/apksigner" verify --print-certs "$APK_PATH" > "$RUNNER_TEMP/apk-certificate.txt"
           APK_FINGERPRINT=$(sed -n 's/.*SHA-256 digest: //p' "$RUNNER_TEMP/apk-certificate.txt" | head -1 | tr -d ":" | tr "[:upper:]" "[:lower:]")
@@ -172,11 +209,32 @@ jobs:
           fi
           cp "$APK_PATH" EdgeDoc-production.apk
           SHA256=$(sha256sum EdgeDoc-production.apk | awk '{print $1}')
+          SIZE_BYTES=$(wc -c < EdgeDoc-production.apk | tr -d '[:space:]')
           TAG="v${VERSION_NAME}-build.${GITHUB_RUN_NUMBER}"
+
+          python3 - <<PY
+          import json
+          from pathlib import Path
+
+          manifest = {
+              "packageId": "com.aistudio.edgedoc.vkmxqz",
+              "versionCode": int("${VERSION_CODE}"),
+              "versionName": "${VERSION_NAME}",
+              "tagName": "${TAG}",
+              "apkUrl": "https://github.com/${{ github.repository }}/releases/download/${TAG}/EdgeDoc-production.apk",
+              "sizeBytes": int("${SIZE_BYTES}"),
+              "sha256": "${SHA256}",
+              "signingCertificateSha256": "26:60:1E:F1:43:EE:1B:C3:90:FA:F6:11:0B:A0:44:1F:5C:E1:92:19:DC:FE:BF:AA:1A:CD:30:02:D6:AD:B7:31",
+              "releasePageUrl": "https://github.com/${{ github.repository }}/releases/tag/${TAG}"
+          }
+          Path("edgedoc-update-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
+
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$SIZE_BYTES" >> "$GITHUB_OUTPUT"
 
       - name: Commit and push verified version bump
         run: |
@@ -191,7 +249,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: EdgeDoc-production-${{ steps.release_meta.outputs.tag }}
-          path: EdgeDoc-production.apk
+          path: |
+            EdgeDoc-production.apk
+            edgedoc-update-manifest.json
           if-no-files-found: error
           retention-days: 30
 
@@ -209,8 +269,11 @@ jobs:
             - Version: ${{ steps.release_meta.outputs.version_name }}
             - Version code: ${{ steps.release_meta.outputs.version_code }}
             - SHA-256: ${{ steps.release_meta.outputs.sha256 }}
+            - Signing Certificate SHA-256: 26:60:1E:F1:43:EE:1B:C3:90:FA:F6:11:0B:A0:44:1F:5C:E1:92:19:DC:FE:BF:AA:1A:CD:30:02:D6:AD:B7:31
 
             Install this APK only if you understand that it uses the permanent EdgeDoc production signing certificate.
-          files: EdgeDoc-production.apk
+          files: |
+            EdgeDoc-production.apk
+            edgedoc-update-manifest.json
           fail_on_unmatched_files: true
           make_latest: true

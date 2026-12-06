@@ -71,11 +71,14 @@ data class InstalledVersionInfo(
 
 @Serializable
 data class AppUpdateManifest(
+    val packageId: String = "",
     val versionCode: Int = 0,
     val versionName: String = "",
     val releaseNotes: String = "",
     val apkUrl: String = "",
     val sizeBytes: Long = 0L,
+    val sha256: String = "",
+    val signingCertificateSha256: String = "",
     val releasePageUrl: String = "",
     val tagName: String = "",
     val highlights: List<String> = emptyList()
@@ -159,7 +162,8 @@ internal data class InspectedApkPackage(
     val packageName: String,
     val versionCode: Long,
     val activeSignerSha256s: Set<String>,
-    val signingHistorySha256s: Set<String>
+    val signingHistorySha256s: Set<String>,
+    val hasVerifiedRotationHistory: Boolean = false
 )
 
 internal interface ApkPackageInspector {
@@ -218,6 +222,7 @@ internal object AndroidApkPackageInspector : ApkPackageInspector {
 
         val activeList: List<String>
         val historySet: Set<String>
+        var hasRotationHistory = false
 
         if (sdkInt >= Build.VERSION_CODES.P) {
             val signingInfo = packageInfo.signingInfo
@@ -225,7 +230,8 @@ internal object AndroidApkPackageInspector : ApkPackageInspector {
                 val apkSigners = signingInfo.apkContentsSigners
                     ?.mapNotNull { sig -> runCatching { sha256Fingerprint(sig.toByteArray()) }.getOrNull() }
                     .orEmpty()
-                val historySigners = if (!signingInfo.hasMultipleSigners()) {
+                val pastHistory = !signingInfo.hasMultipleSigners() && signingInfo.hasPastSigningCertificates()
+                val historySigners = if (pastHistory) {
                     signingInfo.signingCertificateHistory
                         ?.mapNotNull { sig -> runCatching { sha256Fingerprint(sig.toByteArray()) }.getOrNull() }
                         .orEmpty()
@@ -235,7 +241,12 @@ internal object AndroidApkPackageInspector : ApkPackageInspector {
                 activeList = apkSigners.ifEmpty {
                     historySigners.lastOrNull()?.let { listOf(it) }.orEmpty()
                 }
-                historySet = (historySigners + activeList).toSet()
+                hasRotationHistory = pastHistory && historySigners.isNotEmpty()
+                historySet = if (hasRotationHistory) {
+                    (historySigners + activeList).toSet()
+                } else {
+                    activeList.toSet()
+                }
             } else {
                 val legacy = extractLegacySignatures(packageInfo)
                 activeList = legacy
@@ -251,7 +262,8 @@ internal object AndroidApkPackageInspector : ApkPackageInspector {
             packageName = packageInfo.packageName.orEmpty(),
             versionCode = versionCode,
             activeSignerSha256s = activeList.toSet(),
-            signingHistorySha256s = historySet
+            signingHistorySha256s = historySet,
+            hasVerifiedRotationHistory = hasRotationHistory
         )
     }
 
@@ -334,6 +346,9 @@ class AppUpdateManager(
     ): AppUpdateState = withContext(Dispatchers.IO) {
         val installed = readCurrentVersion()
         val currentState = _state.value
+        if (currentState is AppUpdateState.Checking) {
+            return@withContext currentState
+        }
         if (currentState is AppUpdateState.Downloading) {
             if (manual) {
                 _uiSession.update { it.copy(isDownloadExpanded = true) }
@@ -381,7 +396,43 @@ class AppUpdateManager(
                     return@withContext err
                 }
                 val body = response.body?.string().orEmpty()
-                val manifest = ReleaseNotesParser.parseReleasePayload(body)
+                var manifest = ReleaseNotesParser.parseReleasePayload(body)
+
+                val manifestAssetUrl = ReleaseNotesParser.extractManifestAssetUrl(body)
+                if (!manifestAssetUrl.isNullOrBlank()) {
+                    val manifestReq = Request.Builder()
+                        .url(manifestAssetUrl)
+                        .header("Accept", "application/json")
+                        .header("User-Agent", "EdgeDoc-Android/${installed.versionName}")
+                        .get()
+                        .build()
+                    httpClient.newCall(manifestReq).execute().use { assetResp ->
+                        if (!assetResp.isSuccessful) {
+                            val err = AppUpdateState.Error(
+                                currentVersionName = installed.versionName,
+                                currentVersionCode = installed.versionCode,
+                                message = "Release manifest download failed (HTTP ${assetResp.code})."
+                            )
+                            _state.value = err
+                            return@withContext err
+                        }
+                        val assetJson = assetResp.body?.string().orEmpty()
+                        manifest = ReleaseNotesParser.mergeManifestAsset(manifest, assetJson)
+                    }
+                }
+
+                val expectedPackageId = context?.packageName ?: BuildConfig.APPLICATION_ID
+                val manifestFailure = ReleaseNotesParser.validateManifest(manifest, expectedPackageId)
+                if (manifestFailure != null) {
+                    val err = AppUpdateState.Error(
+                        currentVersionName = installed.versionName,
+                        currentVersionCode = installed.versionCode,
+                        message = manifestFailure
+                    )
+                    _state.value = err
+                    return@withContext err
+                }
+
                 val isNewer = ReleaseNotesParser.isNewerRelease(
                     manifest = manifest,
                     currentVersionName = installed.versionName,
@@ -630,6 +681,19 @@ class AppUpdateManager(
         }
     }
 
+    internal fun sha256File(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(16 * 1024)
+        file.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     internal fun verifyDownloadedApk(
         apkFile: File,
         manifest: AppUpdateManifest,
@@ -640,6 +704,15 @@ class AppUpdateManager(
         }
         if (manifest.sizeBytes > 0L && apkFile.length() != manifest.sizeBytes) {
             return "Downloaded APK size mismatch (${apkFile.length()} of ${manifest.sizeBytes} bytes)."
+        }
+        if (manifest.sha256.isNotBlank()) {
+            if (!ReleaseNotesParser.isValidSha256Hex(manifest.sha256)) {
+                return "Release manifest contains an invalid SHA-256 checksum."
+            }
+            val actualSha256 = runCatching { sha256File(apkFile) }.getOrNull().orEmpty()
+            if (!actualSha256.equals(manifest.sha256.trim(), ignoreCase = true)) {
+                return "Downloaded APK SHA-256 checksum mismatch. Update aborted for safety."
+            }
         }
         val validZip = runCatching {
             ZipFile(apkFile).use { zip ->
@@ -657,8 +730,17 @@ class AppUpdateManager(
             if (archivePkg.packageName != ctx.packageName) {
                 return "Update package ID mismatch (${archivePkg.packageName})."
             }
-            if (installed.versionCode > 0 && archivePkg.versionCode > 0L && archivePkg.versionCode < installed.versionCode.toLong()) {
-                return "Downloaded APK version (${archivePkg.versionCode}) is older than installed (${installed.versionCode})."
+            if (manifest.packageId.isNotBlank() && archivePkg.packageName != manifest.packageId.trim()) {
+                return "Downloaded APK package ID (${archivePkg.packageName}) does not match release manifest (${manifest.packageId})."
+            }
+            if (archivePkg.versionCode <= 0L) {
+                return "Downloaded APK is missing a valid version code."
+            }
+            if (manifest.versionCode > 0 && archivePkg.versionCode != manifest.versionCode.toLong()) {
+                return "Downloaded APK version (${archivePkg.versionCode}) does not match release manifest (${manifest.versionCode})."
+            }
+            if (installed.versionCode > 0 && archivePkg.versionCode <= installed.versionCode.toLong()) {
+                return "Downloaded APK version (${archivePkg.versionCode}) is not newer than installed (${installed.versionCode})."
             }
 
             val installedPkg = packageInspector.readInstalledPackage(ctx)
@@ -672,8 +754,16 @@ class AppUpdateManager(
                 return "Downloaded APK is missing a valid signing certificate and cannot be installed."
             }
 
+            if (manifest.signingCertificateSha256.isNotBlank()) {
+                val expectedManifestCert = ReleaseNotesParser.normalizeCertFingerprint(manifest.signingCertificateSha256)
+                if (expectedManifestCert.isEmpty() || expectedManifestCert !in archiveSigners) {
+                    return "Downloaded APK certificate does not match the release manifest signing certificate."
+                }
+            }
+
             val exactMatch = archiveSigners == installedSigners
-            val validRotationMatch = installedSigners.size == 1 &&
+            val validRotationMatch = archivePkg.hasVerifiedRotationHistory &&
+                installedSigners.size == 1 &&
                 archiveSigners.size == 1 &&
                 installedSigners.first() in archivePkg.signingHistorySha256s
 
@@ -746,17 +836,55 @@ class AppUpdateManager(
         _uiSession.update { it.copy(showReadyDialog = false) }
     }
 
+    internal fun buildInstallIntent(hostContext: Context, apkFile: File): Intent {
+        val apkUri = FileProvider.getUriForFile(
+            hostContext,
+            "${hostContext.packageName}.fileprovider",
+            apkFile
+        )
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (findActivity(hostContext) == null) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+    }
+
+    private fun findActivity(context: Context): android.app.Activity? {
+        var current: Context? = context
+        while (current is android.content.ContextWrapper) {
+            if (current is android.app.Activity) return current
+            current = current.baseContext
+        }
+        return current as? android.app.Activity
+    }
+
     fun installDownloadedUpdate(hostContext: Context): Boolean {
         val ready = _state.value as? AppUpdateState.ReadyToInstall ?: return false
         val apkFile = File(ready.downloadedApkPath)
+        val installed = readCurrentVersion()
         if (!apkFile.exists() || apkFile.length() <= 0L) {
-            val installed = readCurrentVersion()
             _state.value = AppUpdateState.Error(
                 currentVersionName = installed.versionName,
                 currentVersionCode = installed.versionCode,
                 message = "Downloaded APK is missing. Please download the update again."
             )
             _uiSession.update { it.copy(showReadyDialog = false) }
+            return false
+        }
+
+        val reverifyFailure = verifyDownloadedApk(apkFile, ready.manifest, installed)
+        if (reverifyFailure != null) {
+            apkFile.delete()
+            _state.value = AppUpdateState.Error(
+                currentVersionName = installed.versionName,
+                currentVersionCode = installed.versionCode,
+                message = reverifyFailure
+            )
+            _uiSession.update {
+                it.copy(showReadyDialog = false, downloadErrorMessage = reverifyFailure)
+            }
             return false
         }
 
@@ -767,7 +895,7 @@ class AppUpdateManager(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${hostContext.packageName}")
             ).apply {
-                if (hostContext !is android.app.Activity) {
+                if (findActivity(hostContext) == null) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             }
@@ -779,17 +907,12 @@ class AppUpdateManager(
         }
 
         return runCatching {
-            val apkUri = FileProvider.getUriForFile(
-                hostContext,
-                "${hostContext.packageName}.fileprovider",
-                apkFile
-            )
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                if (hostContext !is android.app.Activity) {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val installIntent = buildInstallIntent(hostContext, apkFile)
+            if (installIntent.resolveActivity(hostContext.packageManager) == null) {
+                _uiSession.update {
+                    it.copy(statusNotice = "No Android package installer is available on this device.")
                 }
+                return false
             }
             hostContext.startActivity(installIntent)
             _uiSession.update { it.copy(showReadyDialog = false, statusNotice = null) }

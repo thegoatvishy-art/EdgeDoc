@@ -36,6 +36,10 @@ object ReleaseNotesParser {
     private val semVerExtractRegex = Regex("""v?(\d+(?:\.\d+){1,3}(?:-[0-9A-Za-z.-]+)?)(?:\+(\d+))?""", RegexOption.IGNORE_CASE)
     private val buildTagSuffixRegex = Regex("""-build\.(\d+)$""", RegexOption.IGNORE_CASE)
     private val versionCodeBodyRegex = Regex("""(?:version\s*code|versioncode|build\s*(?:number|code)?)\s*[:=#-]?\s*(\d+)""", RegexOption.IGNORE_CASE)
+    private val packageIdBodyRegex = Regex("""(?:application\s*id|package\s*(?:id|name))\s*[:=]\s*([A-Za-z0-9._]+)""", RegexOption.IGNORE_CASE)
+    private val sha256BodyRegex = Regex("""(?:^|[\s*-])SHA-?256\s*[:=]\s*([A-Fa-f0-9]{64})\b""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+    private val signingCertBodyRegex = Regex("""Signing\s*Certificate\s*SHA-?256\s*[:=]\s*([A-Fa-f0-9:]{64,95})""", RegexOption.IGNORE_CASE)
+    private val sha256HexRegex = Regex("""^[A-Fa-f0-9]{64}$""")
     private val headingRegex = Regex("""^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$""")
     private val boldSectionRegex = Regex("""^\s*\*\*(.+?)\*\*\s*:?\s*$""")
     private val dividerRegex = Regex("""^\s*[-*_=]{3,}\s*$""")
@@ -45,6 +49,89 @@ object ReleaseNotesParser {
     private val trailingPrNumberRegex = Regex("""\s*\(#\d+\)\s*$""")
     private val trailingUrlRegex = Regex("""\s*https?://\S+\s*$""")
     private val htmlCommentRegex = Regex("""<!--.*?-->""")
+
+    fun isValidSha256Hex(raw: String): Boolean = sha256HexRegex.matches(raw.trim())
+
+    fun normalizeCertFingerprint(raw: String): String {
+        val hex = raw.replace(":", "").trim().uppercase()
+        if (!sha256HexRegex.matches(hex)) return ""
+        return hex.chunked(2).joinToString(":")
+    }
+
+    fun validateManifest(
+        manifest: AppUpdateManifest,
+        expectedPackageId: String
+    ): String? {
+        if (manifest.packageId.isNotBlank() &&
+            expectedPackageId.isNotBlank() &&
+            manifest.packageId.trim() != expectedPackageId.trim()
+        ) {
+            return "Update manifest package ID mismatch (${manifest.packageId})."
+        }
+        if (manifest.versionCode <= 0 && manifest.versionName.isBlank()) {
+            return "Malformed release manifest: missing version metadata."
+        }
+        if (manifest.sizeBytes < 0L) {
+            return "Malformed release manifest: invalid APK size."
+        }
+        if (manifest.sha256.isNotBlank() && !isValidSha256Hex(manifest.sha256)) {
+            return "Malformed release manifest: invalid SHA-256 checksum."
+        }
+        if (manifest.signingCertificateSha256.isNotBlank() &&
+            normalizeCertFingerprint(manifest.signingCertificateSha256).isEmpty()
+        ) {
+            return "Malformed release manifest: invalid signing certificate fingerprint."
+        }
+        return null
+    }
+
+    fun extractManifestAssetUrl(rawJson: String): String? {
+        val trimmed = rawJson.trim()
+        if (!trimmed.contains("\"tag_name\"") && !trimmed.contains("\"html_url\"")) return null
+        val dto = runCatching {
+            json.decodeFromString(GitHubReleaseDto.serializer(), trimmed)
+        }.getOrNull() ?: return null
+        return dto.assets.firstOrNull {
+            it.name.equals("edgedoc-update-manifest.json", ignoreCase = true) &&
+                it.browserDownloadUrl.startsWith("https://", ignoreCase = true)
+        }?.browserDownloadUrl?.trim()
+    }
+
+    fun mergeManifestAsset(
+        releaseManifest: AppUpdateManifest,
+        assetJson: String
+    ): AppUpdateManifest {
+        val assetManifest = json.decodeFromString(AppUpdateManifest.serializer(), assetJson.trim())
+        if (releaseManifest.versionCode > 0 &&
+            assetManifest.versionCode > 0 &&
+            releaseManifest.versionCode != assetManifest.versionCode
+        ) {
+            throw IllegalArgumentException(
+                "Release manifest versionCode (${assetManifest.versionCode}) does not match GitHub release (${releaseManifest.versionCode})."
+            )
+        }
+        if (releaseManifest.sha256.isNotBlank() &&
+            assetManifest.sha256.isNotBlank() &&
+            !releaseManifest.sha256.equals(assetManifest.sha256.trim(), ignoreCase = true)
+        ) {
+            throw IllegalArgumentException("Release manifest SHA-256 does not match GitHub release notes.")
+        }
+        return releaseManifest.copy(
+            packageId = assetManifest.packageId.trim().ifBlank { releaseManifest.packageId },
+            versionCode = assetManifest.versionCode.takeIf { it > 0 } ?: releaseManifest.versionCode,
+            versionName = normalizeVersionName(assetManifest.versionName).ifBlank { releaseManifest.versionName },
+            apkUrl = assetManifest.apkUrl.trim().takeIf { it.startsWith("https://", ignoreCase = true) }
+                ?: releaseManifest.apkUrl,
+            sizeBytes = assetManifest.sizeBytes.takeIf { it > 0L } ?: releaseManifest.sizeBytes,
+            sha256 = assetManifest.sha256.trim().lowercase().ifBlank { releaseManifest.sha256 },
+            signingCertificateSha256 = assetManifest.signingCertificateSha256
+                .let(::normalizeCertFingerprint)
+                .ifBlank { releaseManifest.signingCertificateSha256 },
+            releasePageUrl = assetManifest.releasePageUrl.trim()
+                .takeIf { it.startsWith("https://", ignoreCase = true) }
+                ?: releaseManifest.releasePageUrl
+        )
+    }
 
     fun parseReleasePayload(rawJson: String): AppUpdateManifest {
         val trimmed = rawJson.trim()
@@ -66,12 +153,18 @@ object ReleaseNotesParser {
             extractTopHighlights(normalizedNotes, maxCount = 3)
         }
         return manifest.copy(
+            packageId = manifest.packageId.trim(),
             versionName = normalizeVersionName(manifest.versionName),
+            sha256 = manifest.sha256.trim().lowercase(),
+            signingCertificateSha256 = normalizeCertFingerprint(manifest.signingCertificateSha256),
             highlights = parsedHighlights
         )
     }
 
     fun fromGitHubRelease(dto: GitHubReleaseDto): AppUpdateManifest {
+        if (dto.draft) {
+            throw IllegalArgumentException("Draft releases cannot be installed.")
+        }
         val body = dto.body.orEmpty()
         val rawTag = dto.tagName.trim()
         val rawTitle = dto.name.trim()
@@ -96,13 +189,21 @@ object ReleaseNotesParser {
         val releasePageUrl = dto.htmlUrl.trim().takeIf {
             it.startsWith("https://", ignoreCase = true)
         }.orEmpty()
+        val extractedPackageId = packageIdBodyRegex.find(body)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val extractedSha256 = sha256BodyRegex.find(body)?.groupValues?.getOrNull(1)?.trim()?.lowercase().orEmpty()
+        val extractedCertSha256 = signingCertBodyRegex.find(body)?.groupValues?.getOrNull(1)
+            ?.let(::normalizeCertFingerprint)
+            .orEmpty()
 
         return AppUpdateManifest(
+            packageId = extractedPackageId,
             versionCode = resolvedVersionCode,
             versionName = versionName,
             releaseNotes = body,
             apkUrl = apkAsset?.browserDownloadUrl?.trim().orEmpty(),
             sizeBytes = apkAsset?.size ?: 0L,
+            sha256 = extractedSha256,
+            signingCertificateSha256 = extractedCertSha256,
             releasePageUrl = releasePageUrl,
             tagName = rawTag,
             highlights = extractTopHighlights(body, maxCount = 3)

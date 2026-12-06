@@ -22,7 +22,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.db.EdgeDocDatabase
 import com.example.data.preferences.PreferencesRepository
 import com.example.data.update.AndroidApkPackageInspector
 import com.example.data.update.ApkPackageInspector
@@ -74,10 +79,24 @@ class AppUpdateTest {
     private lateinit var context: Context
     private lateinit var prefsRepo: PreferencesRepository
 
+    private fun clearFileProviderCache() {
+        runCatching {
+            val field = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache")
+            field.isAccessible = true
+            (field.get(null) as? MutableMap<*, *>)?.clear()
+        }
+    }
+
     @Before
     fun setup() {
+        clearFileProviderCache()
         context = ApplicationProvider.getApplicationContext()
         prefsRepo = PreferencesRepository(context)
+    }
+
+    @org.junit.After
+    fun tearDown() {
+        clearFileProviderCache()
     }
 
     private fun buildValidApkBytes(): ByteArray {
@@ -686,8 +705,29 @@ class AppUpdateTest {
         val realResult = realInspectorManager.downloadAvailableUpdate(available.manifest)
         assertTrue(realResult is AppUpdateState.Error)
 
-        // 5. Key rotation lineage (old prodCert in signingHistorySha256s, new cert active) -> Accepted
+        // 5a. Unrelated cert without verified v3 rotation proof -> Rejected
         val rotatedCert = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99"
+        val unverifiedRotationManager = AppUpdateManager(
+            context = context,
+            cacheDir = context.cacheDir,
+            configuredManifestUrl = AppUpdateManager.DEFAULT_GITHUB_RELEASES_URL,
+            httpClient = fakeHttpClient({ json }, { apkBytes })
+        ).apply {
+            packageInspector = fixedPackageInspector(
+                installed = InspectedApkPackage(context.packageName, installedCode, setOf(prodCert), setOf(prodCert)),
+                archive = InspectedApkPackage(
+                    context.packageName,
+                    installedCode + 1L,
+                    activeSignerSha256s = setOf(rotatedCert),
+                    signingHistorySha256s = setOf(prodCert, rotatedCert),
+                    hasVerifiedRotationHistory = false
+                )
+            )
+        }
+        val unverifiedResult = unverifiedRotationManager.downloadAvailableUpdate(available.manifest)
+        assertTrue(unverifiedResult is AppUpdateState.Error)
+
+        // 5b. Verified key rotation lineage (hasVerifiedRotationHistory = true) -> Accepted
         val rotationManager = AppUpdateManager(
             context = context,
             cacheDir = context.cacheDir,
@@ -700,7 +740,8 @@ class AppUpdateTest {
                     context.packageName,
                     installedCode + 1L,
                     activeSignerSha256s = setOf(rotatedCert),
-                    signingHistorySha256s = setOf(prodCert, rotatedCert)
+                    signingHistorySha256s = setOf(prodCert, rotatedCert),
+                    hasVerifiedRotationHistory = true
                 )
             )
         }
@@ -723,8 +764,25 @@ class AppUpdateTest {
         assertTrue(wrongPkgResult is AppUpdateState.Error)
         assertTrue((wrongPkgResult as AppUpdateState.Error).message.contains("package ID mismatch", ignoreCase = true))
 
-        // 7. Version downgrade -> Rejected
+        // 7. Manifest/APK version mismatch -> Rejected
+        val versionMismatchManager = AppUpdateManager(
+            context = context,
+            cacheDir = context.cacheDir,
+            configuredManifestUrl = AppUpdateManager.DEFAULT_GITHUB_RELEASES_URL,
+            httpClient = fakeHttpClient({ json }, { apkBytes })
+        ).apply {
+            packageInspector = fixedPackageInspector(
+                installed = InspectedApkPackage(context.packageName, installedCode, setOf(prodCert), setOf(prodCert)),
+                archive = InspectedApkPackage(context.packageName, installedCode + 99L, setOf(prodCert), setOf(prodCert))
+            )
+        }
+        val versionMismatchResult = versionMismatchManager.downloadAvailableUpdate(available.manifest)
+        assertTrue(versionMismatchResult is AppUpdateState.Error)
+        assertTrue((versionMismatchResult as AppUpdateState.Error).message.contains("does not match release manifest", ignoreCase = true))
+
+        // 8. Version downgrade -> Rejected
         if (installedCode > 1L) {
+            val downgradeManifest = available.manifest.copy(versionCode = (installedCode - 1L).toInt())
             val downgradeManager = AppUpdateManager(
                 context = context,
                 cacheDir = context.cacheDir,
@@ -736,9 +794,9 @@ class AppUpdateTest {
                     archive = InspectedApkPackage(context.packageName, installedCode - 1L, setOf(prodCert), setOf(prodCert))
                 )
             }
-            val downgradeResult = downgradeManager.downloadAvailableUpdate(available.manifest)
+            val downgradeResult = downgradeManager.downloadAvailableUpdate(downgradeManifest)
             assertTrue(downgradeResult is AppUpdateState.Error)
-            assertTrue((downgradeResult as AppUpdateState.Error).message.contains("older than installed", ignoreCase = true))
+            assertTrue((downgradeResult as AppUpdateState.Error).message.contains("not newer than installed", ignoreCase = true))
         }
     }
 
@@ -845,5 +903,274 @@ class AppUpdateTest {
         composeTestRule.onNodeWithTag("update_error_dismiss_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("update_error_dialog").assertDoesNotExist()
+    }
+
+    @Test
+    fun `manifest validation sha256 verification and download failures are enforced strictly`() = runTest {
+        val apkBytes = buildValidApkBytes()
+        val prodCert = "26:60:1E:F1:43:EE:1B:C3:90:FA:F6:11:0B:A0:44:1F:5C:E1:92:19:DC:FE:BF:AA:1A:CD:30:02:D6:AD:B7:31"
+        val installedCode = InstalledVersionInfo.read(context).versionCode.toLong()
+        val nextCode = (installedCode + 1L).toInt()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(apkBytes)
+        val validSha256 = digest.joinToString("") { "%02x".format(it) }
+        val wrongSha256 = "0".repeat(64)
+
+        // 1. Wrong package ID in manifest is rejected during checkForAppUpdate
+        val badPkgJson = githubReleaseJson(
+            tagName = "v9.8.0",
+            body = "- Application ID: com.wrong.package\n- Version code: $nextCode\n- SHA-256: $validSha256",
+            apkSize = apkBytes.size.toLong()
+        )
+        val badPkgManager = AppUpdateManager(
+            context = context,
+            cacheDir = context.cacheDir,
+            configuredManifestUrl = AppUpdateManager.DEFAULT_GITHUB_RELEASES_URL,
+            httpClient = fakeHttpClient({ badPkgJson }, { apkBytes })
+        )
+        val badPkgState = badPkgManager.checkForAppUpdate(manual = true)
+        assertTrue(badPkgState is AppUpdateState.Error)
+        assertTrue((badPkgState as AppUpdateState.Error).message.contains("package ID mismatch", ignoreCase = true))
+
+        // 2. Draft release is rejected
+        val draftJson = """
+            {
+              "tag_name": "v9.8.0",
+              "name": "EdgeDoc 9.8.0",
+              "body": "- Version code: $nextCode",
+              "html_url": "https://github.com/thegoatvishy-art/EdgeDoc/releases/tag/v9.8.0",
+              "draft": true,
+              "assets": []
+            }
+        """.trimIndent()
+        val draftManager = AppUpdateManager(
+            context = context,
+            cacheDir = context.cacheDir,
+            configuredManifestUrl = AppUpdateManager.DEFAULT_GITHUB_RELEASES_URL,
+            httpClient = fakeHttpClient({ draftJson }, { apkBytes })
+        )
+        assertTrue(draftManager.checkForAppUpdate(manual = true) is AppUpdateState.Error)
+
+        // 3. Matching SHA-256 + matching cert -> accepted; Mismatched SHA-256 -> rejected
+        val goodBody = """
+            - Application ID: ${context.packageName}
+            - Version code: $nextCode
+            - SHA-256: $validSha256
+            - Signing Certificate SHA-256: $prodCert
+        """.trimIndent()
+        val goodJson = githubReleaseJson(
+            tagName = "v9.8.0",
+            body = goodBody,
+            apkSize = apkBytes.size.toLong()
+        )
+        val goodManager = AppUpdateManager(
+            context = context,
+            cacheDir = context.cacheDir,
+            configuredManifestUrl = AppUpdateManager.DEFAULT_GITHUB_RELEASES_URL,
+            httpClient = fakeHttpClient({ goodJson }, { apkBytes })
+        ).apply {
+            packageInspector = fixedPackageInspector(
+                installed = InspectedApkPackage(context.packageName, installedCode, setOf(prodCert), setOf(prodCert)),
+                archive = InspectedApkPackage(context.packageName, nextCode.toLong(), setOf(prodCert), setOf(prodCert))
+            )
+        }
+        val goodAvail = goodManager.checkForAppUpdate(manual = true) as AppUpdateState.UpdateAvailable
+        assertEquals(validSha256, goodAvail.manifest.sha256)
+        assertEquals(context.packageName, goodAvail.manifest.packageId)
+        assertTrue(goodManager.downloadAvailableUpdate(goodAvail.manifest) is AppUpdateState.ReadyToInstall)
+
+        val badShaManifest = goodAvail.manifest.copy(sha256 = wrongSha256)
+        val badShaResult = goodManager.downloadAvailableUpdate(badShaManifest)
+        assertTrue(badShaResult is AppUpdateState.Error)
+        assertTrue((badShaResult as AppUpdateState.Error).message.contains("checksum mismatch", ignoreCase = true))
+
+        // 4. Download HTTP 500 failure is handled safely
+        val failingDownloadClient = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            Response.Builder()
+                .request(req)
+                .protocol(Protocol.HTTP_1_1)
+                .code(500)
+                .message("Server Error")
+                .body("error".toResponseBody("text/plain".toMediaType()))
+                .build()
+        }.build()
+        val failMgr = AppUpdateManager(
+            context = context,
+            cacheDir = context.cacheDir,
+            configuredManifestUrl = AppUpdateManager.DEFAULT_GITHUB_RELEASES_URL,
+            httpClient = failingDownloadClient
+        )
+        val failResult = failMgr.downloadAvailableUpdate(goodAvail.manifest)
+        assertTrue(failResult is AppUpdateState.Error)
+        assertTrue((failResult as AppUpdateState.Error).message.contains("HTTP 500"))
+
+        // 5. edgedoc-update-manifest.json asset merge cross-verifies release metadata
+        val mergedManifest = ReleaseNotesParser.mergeManifestAsset(
+            goodAvail.manifest,
+            """
+            {
+              "packageId": "${context.packageName}",
+              "versionCode": $nextCode,
+              "versionName": "9.8.0",
+              "apkUrl": "${goodAvail.manifest.apkUrl}",
+              "sizeBytes": ${apkBytes.size},
+              "sha256": "$validSha256",
+              "signingCertificateSha256": "$prodCert"
+            }
+            """.trimIndent()
+        )
+        assertEquals(validSha256, mergedManifest.sha256)
+        assertEquals(prodCert, mergedManifest.signingCertificateSha256)
+    }
+
+    @Test
+    fun `install intent construction uses FileProvider URI proper flags and blocks tampered cached apks`() = runTest {
+        val apkBytes = buildValidApkBytes()
+        val prodCert = "26:60:1E:F1:43:EE:1B:C3:90:FA:F6:11:0B:A0:44:1F:5C:E1:92:19:DC:FE:BF:AA:1A:CD:30:02:D6:AD:B7:31"
+        val installedCode = InstalledVersionInfo.read(context).versionCode.toLong()
+        val nextCode = (installedCode + 1L).toInt()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(apkBytes)
+        val validSha256 = digest.joinToString("") { "%02x".format(it) }
+
+        val updatesDir = java.io.File(context.cacheDir, "app_updates").apply { mkdirs() }
+        val apkFile = java.io.File(updatesDir, "EdgeDoc-9.8.0.apk")
+        apkFile.writeBytes(apkBytes)
+
+        val manager = AppUpdateManager(
+            context = context,
+            cacheDir = context.cacheDir,
+            configuredManifestUrl = AppUpdateManager.DEFAULT_GITHUB_RELEASES_URL
+        ).apply {
+            packageInspector = fixedPackageInspector(
+                installed = InspectedApkPackage(context.packageName, installedCode, setOf(prodCert), setOf(prodCert)),
+                archive = InspectedApkPackage(context.packageName, nextCode.toLong(), setOf(prodCert), setOf(prodCert))
+            )
+        }
+
+        val intent = manager.buildInstallIntent(context, apkFile)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("application/vnd.android.package-archive", intent.type)
+        assertTrue((intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
+        assertTrue((intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertEquals("content", intent.data?.scheme)
+        assertEquals("${context.packageName}.fileprovider", intent.data?.authority)
+
+        // Tampering with cached APK before install is caught by installDownloadedUpdate re-verification
+        val json = githubReleaseJson(
+            tagName = "v9.8.0",
+            body = "- Application ID: ${context.packageName}\n- Version code: $nextCode\n- SHA-256: $validSha256",
+            apkSize = apkBytes.size.toLong()
+        )
+        val verifyingManager = AppUpdateManager(
+            context = context,
+            cacheDir = context.cacheDir,
+            configuredManifestUrl = AppUpdateManager.DEFAULT_GITHUB_RELEASES_URL,
+            httpClient = fakeHttpClient({ json }, { apkBytes })
+        ).apply {
+            packageInspector = fixedPackageInspector(
+                installed = InspectedApkPackage(context.packageName, installedCode, setOf(prodCert), setOf(prodCert)),
+                archive = InspectedApkPackage(context.packageName, nextCode.toLong(), setOf(prodCert), setOf(prodCert))
+            )
+        }
+        val avail = verifyingManager.checkForAppUpdate(manual = true) as AppUpdateState.UpdateAvailable
+        val ready = verifyingManager.downloadAvailableUpdate(avail.manifest) as AppUpdateState.ReadyToInstall
+        java.io.File(ready.downloadedApkPath).writeBytes("tampered-bytes".toByteArray())
+        assertFalse(verifyingManager.installDownloadedUpdate(context))
+        assertTrue(verifyingManager.state.value is AppUpdateState.Error)
+    }
+
+    @Test
+    fun `room database full v1 to v5 migration preserves pdfs notes and ocr history without destructive reset`() = runTest {
+        val dbName = "edgedoc_migration_v1_v5_test.db"
+        context.deleteDatabase(dbName)
+
+        val callback = object : SupportSQLiteOpenHelper.Callback(1) {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pdf_documents` (
+                        `uri` TEXT NOT NULL PRIMARY KEY,
+                        `displayName` TEXT NOT NULL,
+                        `sizeBytes` INTEGER NOT NULL,
+                        `lastModified` INTEGER NOT NULL,
+                        `pageCount` INTEGER NOT NULL,
+                        `lastOpenedAt` INTEGER NOT NULL,
+                        `lastReadPage` INTEGER NOT NULL,
+                        `thumbnailPath` TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `notes` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `isPinned` INTEGER NOT NULL,
+                        `isChecklistMode` INTEGER NOT NULL,
+                        `attachedPdfUri` TEXT,
+                        `attachedPdfName` TEXT,
+                        `sourceOcrId` INTEGER,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ocr_history` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `extractedText` TEXT NOT NULL,
+                        `languageCode` TEXT NOT NULL,
+                        `detectedScript` TEXT NOT NULL,
+                        `sourceLabel` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("INSERT INTO `pdf_documents` VALUES ('file:///user/contract.pdf', 'Contract.pdf', 4096, 1000, 4, 2000, 2, NULL)")
+                db.execSQL("INSERT INTO `notes` VALUES (1, 'My Important Note', 'Preserved body', 1, 0, NULL, NULL, NULL, 1000, 2000)")
+                db.execSQL("INSERT INTO `ocr_history` VALUES (1, 'Scanned receipt', 'eng', 'Latin', 'Receipt.jpg', 1000)")
+            }
+
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(callback)
+                .build()
+        )
+        helper.writableDatabase.close()
+
+        val migratedDb = Room.databaseBuilder(context, EdgeDocDatabase::class.java, dbName)
+            .addMigrations(
+                EdgeDocDatabase.MIGRATION_1_2,
+                EdgeDocDatabase.MIGRATION_2_3,
+                EdgeDocDatabase.MIGRATION_3_4,
+                EdgeDocDatabase.MIGRATION_4_5
+            )
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val savedPdfs = migratedDb.pdfDao().observeAll().first()
+            assertEquals(1, savedPdfs.size)
+            assertEquals("Contract.pdf", savedPdfs[0].displayName)
+            assertEquals(2, savedPdfs[0].lastReadPage)
+            assertFalse(savedPdfs[0].isEncrypted)
+
+            val savedNotes = migratedDb.noteDao().observeAllByUpdated().first()
+            assertEquals(1, savedNotes.size)
+            assertEquals("My Important Note", savedNotes[0].title)
+            assertEquals("Preserved body", savedNotes[0].content)
+
+            val savedOcr = migratedDb.ocrHistoryDao().observeAll().first()
+            assertEquals(1, savedOcr.size)
+            assertEquals("Scanned receipt", savedOcr[0].extractedText)
+        } finally {
+            migratedDb.close()
+            context.deleteDatabase(dbName)
+        }
     }
 }

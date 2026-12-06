@@ -84,8 +84,17 @@ class ScannerFeatureTest {
     private lateinit var ocrEngine: OcrEngine
     private lateinit var scannerRepo: ScannerRepository
 
+    private fun clearFileProviderCache() {
+        runCatching {
+            val field = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache")
+            field.isAccessible = true
+            (field.get(null) as? MutableMap<*, *>)?.clear()
+        }
+    }
+
     @Before
     fun setup() {
+        clearFileProviderCache()
         context = ApplicationProvider.getApplicationContext()
         runCatching { PDFBoxResourceLoader.init(context) }
         db = Room.inMemoryDatabaseBuilder(context, EdgeDocDatabase::class.java)
@@ -106,6 +115,7 @@ class ScannerFeatureTest {
     fun tearDown() {
         scannerRepo.clearAllTempCache()
         db.close()
+        clearFileProviderCache()
     }
 
     private fun createSyntheticDocumentBitmap(width: Int = 400, height: Int = 520): Bitmap {
